@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="es-CR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#C83E6B" />
+  <meta name="description" content="Outleteando con nosotros — Somos tus Personal Shopper. Catálogo actualizado en tiempo real con pago SINPE Móvil." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Outleteando" />
+
+  <title>Outleteando con nosotros</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- ==================== AUTH / WELCOME SCREEN ==================== -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-backdrop"></div>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./assets/logo.png" alt="Outleteando con nosotros" class="auth-logo" />
+        <h1 class="sr-only">Outleteando con nosotros</h1>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="customer" role="tab" aria-selected="true">
+          Soy Cliente
+        </button>
+        <button type="button" class="auth-tab" data-auth-tab="admin" role="tab" aria-selected="false">
+          Administrador
+        </button>
+      </div>
+
+      <!-- Customer Permanent Account Form -->
+      <form id="customer-login-form" class="auth-form" autocomplete="on">
+        <p class="auth-hint">
+          Ingresá con tu <strong>cuenta permanente</strong> para explorar el catálogo en vivo y guardar tus compras.
+        </p>
+
+        <div class="field">
+          <label for="cust-name">Nombre completo</label>
+          <input id="cust-name" type="text" placeholder="Ej. María González" required minlength="2" maxlength="80" autocomplete="name" />
+        </div>
+
+        <div class="field">
+          <label for="cust-phone">Número de teléfono</label>
+          <input id="cust-phone" type="tel" inputmode="tel" placeholder="Ej. 8888-8888" required minlength="8" maxlength="20" autocomplete="tel" />
+          <small class="field-help">Si ya te registraste antes, usá tu mismo número para recuperar tu cuenta.</small>
+        </div>
+
+        <p id="cust-error" class="form-error hidden"></p>
+
+        <button type="submit" class="btn btn-primary btn-full">
+          Entrar a la tienda
+        </button>
+      </form>
+
+      <!-- Admin Login Form -->
+      <form id="admin-login-form" class="auth-form hidden" autocomplete="off">
+        <p class="auth-hint">
+          Acceso exclusivo para administradores autorizados.
+        </p>
+
+        <div class="field">
+          <label>Seleccioná tu perfil</label>
+          <div class="admin-selector" id="admin-selector">
+            <button type="button" class="admin-chip active" data-admin-name="Nidia">Nidia</button>
+            <button type="button" class="admin-chip" data-admin-name="Ismael">Ismael</button>
+            <button type="button" class="admin-chip" data-admin-name="Nathalia">Nathalia</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="admin-password">Contraseña</label>
+          <div class="password-wrap">
+            <input id="admin-password" type="password" placeholder="Ingresá tu contraseña" required autocomplete="current-password" />
+            <button type="button" id="toggle-admin-pw" class="icon-btn-inline" aria-label="Mostrar contraseña">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <p id="admin-error" class="form-error hidden"></p>
+
+        <button type="submit" class="btn btn-dark btn-full">
+          Ingresar como Administrador
+        </button>
+      </form>
+
+      <div id="auth-install-wrap" class="auth-install-wrap hidden">
+        <button type="button" id="auth-install-btn" class="btn btn-soft btn-full">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Instalar App en tu celular</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand" id="brand-home-btn" role="button" tabindex="0">
+          <img src="./assets/icon-192.png" alt="Logo" class="topbar-logo" />
+          <div class="topbar-titles">
+            <span class="topbar-name">Outleteando con nosotros</span>
+            <span class="topbar-sub" id="topbar-user-sub">Personal Shopper</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="sync-status-pill" class="sync-pill local" title="Estado de sincronización">
+            <span class="sync-dot"></span>
+            <span id="sync-status-text">Local</span>
+          </button>
+
+          <button type="button" id="header-install-btn" class="icon-pill hidden" title="Instalar aplicación">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hide-xs">Instalar</span>
+          </button>
+
+          <button type="button" id="admin-mode-toggle" class="btn-chip hidden">
+            Panel Admin
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-content" id="main-content">
+
+      <!-- ===== VIEW: CUSTOMER STORE ===== -->
+      <section id="view-store" class="view hidden">
+        <div class="store-hero">
+          <div class="store-hero-text">
+            <span class="hero-kicker">Catálogo en tiempo real</span>
+            <h2 id="store-greeting">¡Bienvenida!</h2>
+            <p>Descubrí las novedades recién llegadas. Pagá fácil por SINPE Móvil al <strong>6137-0422</strong>.</p>
+          </div>
+        </div>
+
+        <div class="store-controls">
+          <div class="search-box">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="store-search" type="search" placeholder="Buscar productos..." />
+          </div>
+          <div id="category-chips" class="chips-row"></div>
+        </div>
+
+        <div id="store-products-grid" class="products-grid"></div>
+
+        <div id="store-empty" class="empty-state hidden">
+          <div class="empty-icon">🛍️</div>
+          <h3>No hay productos disponibles</h3>
+          <p>Cuando los administradores agreguen novedades, aparecerán aquí automáticamente.</p>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: CUSTOMER CART ===== -->
+      <section id="view-cart" class="view hidden">
+        <div class="section-head">
+          <h2>Tu Carrito</h2>
+          <button type="button" id="clear-cart-btn" class="link-danger hidden">Vaciar carrito</button>
+        </div>
+
+        <div id="cart-items-list" class="cart-list"></div>
+
+        <div id="cart-empty" class="empty-state hidden">
+          <div class="empty-icon">🛒</div>
+          <h3>Tu carrito está vacío</h3>
+          <p>Explorá el catálogo y agregá tus productos favoritos para comprar.</p>
+          <button type="button" class="btn btn-primary" data-nav="store">Ir a la tienda</button>
+        </div>
+
+        <div id="cart-summary-card" class="summary-card hidden">
+          <div class="field">
+            <label for="order-notes">Nota del pedido (opcional: talla, color, entrega)</label>
+            <input id="order-notes" type="text" maxlength="160" placeholder="Ej. Talla M, retirar en tienda o envío" />
+          </div>
+
+          <div class="summary-row">
+            <span>Productos (<span id="cart-count-summary">0</span>)</span>
+            <strong id="cart-subtotal-summary">₡0</strong>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-row summary-total">
+            <span>Total a pagar</span>
+            <strong id="cart-total-summary">₡0</strong>
+          </div>
+
+          <div class="sinpe-mini-box">
+            <div class="sinpe-mini-badge">SINPE Móvil</div>
+            <div>
+              <strong>6137-0422</strong> · Nidia Guerrero Jiménez
+              <div class="muted-xs">Al presionar Comprar se genera tu comprobante y total.</div>
+            </div>
+          </div>
+
+          <button type="button" id="checkout-buy-btn" class="btn btn-primary btn-lg btn-full">
+            Comprar ahora · <span id="checkout-btn-total">₡0</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: CUSTOMER ORDERS ===== -->
+      <section id="view-orders" class="view hidden">
+        <div class="section-head">
+          <h2>Mis Compras</h2>
+          <span class="badge badge-soft" id="my-orders-count">0 pedidos</span>
+        </div>
+        <div id="my-orders-list" class="orders-list"></div>
+        <div id="my-orders-empty" class="empty-state hidden">
+          <div class="empty-icon">🧾</div>
+          <h3>Aún no tenés compras registradas</h3>
+          <p>Tus pedidos y comprobantes SINPE quedarán guardados aquí de forma permanente.</p>
+          <button type="button" class="btn btn-primary" data-nav="store">Explorar productos</button>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: CUSTOMER ACCOUNT ===== -->
+      <section id="view-account" class="view hidden">
+        <div class="section-head">
+          <h2>Mi Cuenta Permanente</h2>
+        </div>
+
+        <div class="profile-card">
+          <div class="profile-avatar" id="account-avatar">C</div>
+          <div class="profile-info">
+            <h3 id="account-name">Cliente</h3>
+            <p id="account-phone">Teléfono</p>
+            <span class="badge badge-sage">Cuenta permanente activa</span>
+          </div>
+        </div>
+
+        <div class="stats-grid-2">
+          <div class="stat-card">
+            <span class="stat-label">Mis pedidos</span>
+            <strong class="stat-value" id="account-orders-total">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Total comprado</span>
+            <strong class="stat-value" id="account-spent-total">₡0</strong>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <h3>Actualizar mi nombre</h3>
+          <form id="update-profile-form" class="inline-form">
+            <input id="edit-cust-name" type="text" required minlength="2" maxlength="80" placeholder="Tu nombre completo" />
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </form>
+        </div>
+
+        <div class="card-panel sinpe-info-panel">
+          <h3>Información de pago SINPE</h3>
+          <p><strong>Número SINPE Móvil:</strong> 6137-0422 (61370422)</p>
+          <p><strong>A nombre de:</strong> Nidia Guerrero Jiménez</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-soft" id="account-copy-sinpe">Copiar 61370422</button>
+            <a href="https://wa.me/50661370422" target="_blank" rel="noopener" class="btn btn-whatsapp">WhatsApp Tienda</a>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <button type="button" id="account-install-btn" class="btn btn-soft btn-full hidden" style="margin-bottom: 10px;">
+            Instalar App en el celular
+          </button>
+          <button type="button" id="logout-btn" class="btn btn-outline-danger btn-full">
+            Cerrar sesión
+          </button>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: ADMIN PRODUCTS ===== -->
+      <section id="view-admin-products" class="view hidden">
+        <div class="admin-banner">
+          <div>
+            <span class="hero-kicker">Panel de Administración</span>
+            <h2>Gestión de Productos</h2>
+            <p>Sesión activa: <strong id="admin-active-name">Admin</strong> · Los cambios se actualizan automáticamente a todos los clientes.</p>
+          </div>
+          <button type="button" id="open-add-product-btn" class="btn btn-primary">
+            + Nuevo Producto
+          </button>
+        </div>
+
+        <div id="cloud-notice-banner" class="notice-banner hidden">
+          <div>
+            <strong>Modo Local activo (solo este dispositivo).</strong>
+            <span>Para sincronizar en vivo a todos los celulares sin encender la PC, conectá tu base gratuita en la pestaña <strong>Nube</strong>.</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-dark" data-nav="admin-cloud">Configurar Nube</button>
+        </div>
+
+        <div class="search-box" style="margin-bottom: 16px;">
+          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="admin-product-search" type="search" placeholder="Buscar producto en inventario..." />
+        </div>
+
+        <div id="admin-products-list" class="admin-products-list"></div>
+
+        <div id="admin-products-empty" class="empty-state hidden">
+          <div class="empty-icon">📦</div>
+          <h3>Todavía no hay productos</h3>
+          <p>Tocá "+ Nuevo Producto" para subir el primero con foto, precio y descripción corta.</p>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: ADMIN SALES ===== -->
+      <section id="view-admin-sales" class="view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Registro de Ventas</h2>
+            <p class="muted-sm">Historial automático de pedidos realizados por los clientes.</p>
+          </div>
+          <button type="button" id="export-sales-csv-btn" class="btn btn-soft btn-sm">Exportar CSV</button>
+        </div>
+
+        <div class="stats-grid-4">
+          <div class="stat-card">
+            <span class="stat-label">Total vendido</span>
+            <strong class="stat-value" id="kpi-total-revenue">₡0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Pedidos totales</span>
+            <strong class="stat-value" id="kpi-total-orders">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Pendientes pago</span>
+            <strong class="stat-value text-amber" id="kpi-pending-orders">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Pagados / Entreg.</span>
+            <strong class="stat-value text-sage" id="kpi-completed-orders">0</strong>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="search-box">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="sales-search" type="search" placeholder="Buscar por cliente, teléfono o # pedido..." />
+          </div>
+          <div class="chips-row" id="sales-status-chips">
+            <button type="button" class="chip active" data-sale-filter="all">Todos</button>
+            <button type="button" class="chip" data-sale-filter="Pendiente">Pendiente</button>
+            <button type="button" class="chip" data-sale-filter="Pagado">Pagado</button>
+            <button type="button" class="chip" data-sale-filter="Entregado">Entregado</button>
+            <button type="button" class="chip" data-sale-filter="Cancelado">Cancelado</button>
+          </div>
+        </div>
+
+        <div id="admin-sales-list" class="orders-list"></div>
+
+        <div id="admin-sales-empty" class="empty-state hidden">
+          <div class="empty-icon">💳</div>
+          <h3>Sin ventas registradas</h3>
+          <p>Cuando un cliente presione Comprar, el pedido aparecerá aquí al instante.</p>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: ADMIN AUDIT LOG ===== -->
+      <section id="view-admin-audit" class="view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Registro de Administradores</h2>
+            <p class="muted-sm">Auditoría exacta de quién añade, edita o elimina productos.</p>
+          </div>
+          <button type="button" id="export-audit-csv-btn" class="btn btn-soft btn-sm">Exportar CSV</button>
+        </div>
+
+        <div class="filter-bar">
+          <div class="chips-row" id="audit-admin-chips">
+            <button type="button" class="chip active" data-audit-admin="all">Todos los admins</button>
+            <button type="button" class="chip" data-audit-admin="Nidia">Nidia</button>
+            <button type="button" class="chip" data-audit-admin="Ismael">Ismael</button>
+            <button type="button" class="chip" data-audit-admin="Nathalia">Nathalia</button>
+          </div>
+          <div class="chips-row" id="audit-action-chips">
+            <button type="button" class="chip active" data-audit-action="all">Todas las acciones</button>
+            <button type="button" class="chip" data-audit-action="AGREGADO">Añadidos</button>
+            <button type="button" class="chip" data-audit-action="EDITADO">Editados</button>
+            <button type="button" class="chip" data-audit-action="ELIMINADO">Eliminados</button>
+          </div>
+        </div>
+
+        <div id="admin-audit-list" class="audit-list"></div>
+
+        <div id="admin-audit-empty" class="empty-state hidden">
+          <div class="empty-icon">📋</div>
+          <h3>Sin movimientos registrados</h3>
+          <p>Cada vez que Nidia, Ismael o Nathalia añadan, editen o eliminen un producto quedará registrado aquí.</p>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: ADMIN CUSTOMERS ===== -->
+      <section id="view-admin-customers" class="view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Clientes Registrados</h2>
+            <p class="muted-sm">Cuentas permanentes creadas con nombre y teléfono.</p>
+          </div>
+          <span class="badge badge-soft" id="customers-total-badge">0 clientes</span>
+        </div>
+
+        <div class="search-box" style="margin-bottom: 16px;">
+          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="customers-search" type="search" placeholder="Buscar cliente por nombre o teléfono..." />
+        </div>
+
+        <div id="admin-customers-list" class="customers-list"></div>
+
+        <div id="admin-customers-empty" class="empty-state hidden">
+          <div class="empty-icon">👥</div>
+          <h3>Aún no hay clientes registrados</h3>
+          <p>Cuando los clientes ingresen con su nombre y teléfono aparecerán aquí.</p>
+        </div>
+      </section>
+
+      <!-- ===== VIEW: ADMIN CLOUD & SETTINGS ===== -->
+      <section id="view-admin-cloud" class="view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Nube y Configuración</h2>
+            <p class="muted-sm">Sincronización automática 24/7 sin necesidad de encender la PC.</p>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <div class="cloud-status-header">
+            <div>
+              <h3 id="cloud-status-title">Estado actual: Modo Local</h3>
+              <p id="cloud-status-desc" class="muted-sm">
+                Los datos se están guardando solo en este dispositivo. Conectá Firebase Firestore (100% gratis) para que todos los celulares se actualicen en vivo.
+              </p>
+            </div>
+            <span id="cloud-status-badge" class="badge badge-amber">Local</span>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <h3>Conectar Firebase en tiempo real</h3>
+          <p class="muted-sm" style="margin-bottom: 12px;">
+            Pegá aquí el bloque <code>firebaseConfig</code> que te da Firebase Console para probarlo de inmediato en este dispositivo, o pegalo permanentemente en el archivo <code>js/config.js</code> antes de subir a GitHub Pages.
+          </p>
+          <div class="field">
+            <label for="firebase-config-input">Configuración de Firebase (JSON o código JS)</label>
+            <textarea id="firebase-config-input" rows="7" placeholder='{&#10;  "apiKey": "AIzaSy...",&#10;  "authDomain": "tu-proyecto.firebaseapp.com",&#10;  "projectId": "tu-proyecto",&#10;  "storageBucket": "tu-proyecto.firebasestorage.app",&#10;  "messagingSenderId": "123456789",&#10;  "appId": "1:123456789:web:abcdef"&#10;}'></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="save-firebase-btn" class="btn btn-primary">Guardar y conectar</button>
+            <button type="button" id="disconnect-firebase-btn" class="btn btn-soft">Volver a Modo Local</button>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <h3>Sesión de Administrador</h3>
+          <p class="muted-sm" style="margin-bottom: 12px;">
+            Conectado como <strong id="cloud-admin-name">Admin</strong>.
+          </p>
+          <button type="button" id="admin-logout-btn" class="btn btn-outline-danger btn-full">
+            Cerrar sesión de Administrador
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Cart Bar (Visible on Store view when cart > 0) -->
+    <div id="floating-cart-bar" class="floating-cart-bar hidden">
+      <div class="floating-cart-info">
+        <span class="floating-cart-count" id="floating-cart-count">0</span>
+        <div>
+          <div class="floating-cart-label">Ver carrito y pagar</div>
+          <div class="floating-cart-total" id="floating-cart-total">₡0</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-white btn-sm" data-nav="cart">Comprar →</button>
+    </div>
+
+    <!-- Bottom Navigation: CUSTOMER -->
+    <nav id="nav-customer" class="bottom-nav hidden" aria-label="Navegación cliente">
+      <button type="button" class="nav-item active" data-nav="store">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Tienda</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="cart">
+        <span class="nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+          <span id="nav-cart-badge" class="nav-badge hidden">0</span>
+        </span>
+        <span>Carrito</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="orders">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Compras</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="account">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>Cuenta</span>
+      </button>
+    </nav>
+
+    <!-- Bottom Navigation: ADMIN -->
+    <nav id="nav-admin" class="bottom-nav hidden" aria-label="Navegación administrador">
+      <button type="button" class="nav-item active" data-nav="admin-products">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span>Productos</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="admin-sales">
+        <span class="nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span id="nav-pending-badge" class="nav-badge hidden">0</span>
+        </span>
+        <span>Ventas</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="admin-audit">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        <span>Auditoría</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="admin-customers">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Clientes</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="admin-cloud">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+        <span>Nube</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Modal: Product Detail -->
+  <div id="modal-product-detail" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <button type="button" class="modal-close" data-close-modal="modal-product-detail" aria-label="Cerrar">✕</button>
+      <div class="detail-image-wrap">
+        <img id="detail-img" src="" alt="" />
+        <span id="detail-category" class="badge badge-glass"></span>
+      </div>
+      <div class="modal-body">
+        <div class="detail-header-row">
+          <h3 id="detail-name"></h3>
+          <div id="detail-price" class="detail-price"></div>
+        </div>
+        <p id="detail-desc" class="detail-desc"></p>
+
+        <div id="detail-actions-wrap">
+          <div class="qty-row">
+            <span>Cantidad</span>
+            <div class="qty-stepper">
+              <button type="button" id="detail-qty-minus">−</button>
+              <span id="detail-qty-val">1</span>
+              <button type="button" id="detail-qty-plus">+</button>
+            </div>
+          </div>
+
+          <div class="btn-row-stack">
+            <button type="button" id="detail-add-cart" class="btn btn-soft btn-full">Agregar al carrito</button>
+            <button type="button" id="detail-buy-now" class="btn btn-primary btn-full">Comprar ahora</button>
+          </div>
+        </div>
+
+        <div id="detail-soldout-msg" class="soldout-banner hidden">
+          Este producto está agotado temporalmente.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: SINPE Payment Confirmation -->
+  <div id="modal-sinpe" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-sinpe-sheet">
+      <button type="button" class="modal-close" data-close-modal="modal-sinpe" aria-label="Cerrar">✕</button>
+      <div class="sinpe-success-head">
+        <div class="sinpe-check">✓</div>
+        <h3>¡Pedido registrado!</h3>
+        <p id="sinpe-order-id" class="sinpe-order-code">Pedido #OCN-0000</p>
+      </div>
+
+      <div class="modal-body">
+        <div class="sinpe-payment-box">
+          <div class="sinpe-amount-block">
+            <span>Total a depositar</span>
+            <strong id="sinpe-total-amount">₡0</strong>
+          </div>
+
+          <div class="sinpe-detail-row">
+            <div>
+              <span class="sinpe-label">Número SINPE Móvil</span>
+              <strong class="sinpe-number" id="sinpe-phone-display">6137-0422</strong>
+            </div>
+            <button type="button" id="copy-sinpe-number-btn" class="btn btn-primary btn-sm">
+              Copiar 61370422
+            </button>
+          </div>
+
+          <div class="sinpe-detail-row">
+            <div>
+              <span class="sinpe-label">A nombre de</span>
+              <strong id="sinpe-holder-display">Nidia Guerrero Jiménez</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="sinpe-items-summary" id="sinpe-items-list"></div>
+
+        <div class="btn-row-stack">
+          <a id="sinpe-whatsapp-btn" href="#" target="_blank" rel="noopener" class="btn btn-whatsapp btn-full">
+            Enviar comprobante por WhatsApp
+          </a>
+          <button type="button" class="btn btn-soft btn-full" data-close-modal="modal-sinpe">
+            Listo, volver a la tienda
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Admin Add / Edit Product -->
+  <div id="modal-product-form" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="product-form-title">Nuevo Producto</h3>
+        <button type="button" class="modal-close-inline" data-close-modal="modal-product-form" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="product-form" class="modal-body">
+        <input type="hidden" id="prod-id" />
+
+        <div class="field">
+          <label>Imagen del producto</label>
+          <div class="image-upload-area" id="image-upload-area">
+            <img id="prod-img-preview" class="hidden" alt="Vista previa" />
+            <div id="prod-img-placeholder" class="upload-placeholder">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Tocá para subir foto desde galería o cámara</span>
+              <small>Se optimiza automáticamente para cargar rápido</small>
+            </div>
+            <input id="prod-img-file" type="file" accept="image/*" />
+          </div>
+          <input id="prod-img-url" type="url" placeholder="O pegá un enlace de imagen (opcional)" class="mt-8" />
+        </div>
+
+        <div class="field">
+          <label for="prod-name">Nombre del producto *</label>
+          <input id="prod-name" type="text" required maxlength="90" placeholder="Ej. Bolso Crossbody Floral" />
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="prod-price">Precio (₡ Colones) *</label>
+            <input id="prod-price" type="number" inputmode="numeric" required min="1" step="1" placeholder="Ej. 14500" />
+          </div>
+          <div class="field">
+            <label for="prod-category">Categoría</label>
+            <select id="prod-category"></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="prod-desc">Descripción corta *</label>
+          <textarea id="prod-desc" rows="3" required maxlength="220" placeholder="Ej. Nuevo con etiqueta, excelente calidad, disponible para entrega inmediata."></textarea>
+        </div>
+
+        <label class="switch-row">
+          <input id="prod-available" type="checkbox" checked />
+          <span>Disponible para compra</span>
+        </label>
+
+        <p id="prod-form-error" class="form-error hidden"></p>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-soft" data-close-modal="modal-product-form">Cancelar</button>
+          <button type="submit" id="prod-submit-btn" class="btn btn-primary" style="flex: 1;">Guardar producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm Delete Product -->
+  <div id="modal-confirm-delete" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-compact">
+      <div class="modal-body">
+        <h3>¿Eliminar producto?</h3>
+        <p id="confirm-delete-text" class="muted-sm" style="margin: 10px 0 18px;"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-soft" data-close-modal="modal-confirm-delete">Cancelar</button>
+          <button type="button" id="confirm-delete-btn" class="btn btn-danger" style="flex: 1;">Sí, eliminar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: iOS / Install Guide -->
+  <div id="modal-install-guide" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-compact">
+      <div class="modal-header">
+        <h3>Instalar en tu celular</h3>
+        <button type="button" class="modal-close-inline" data-close-modal="modal-install-guide" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="install-steps">
+          <div class="install-step">
+            <span class="step-num">1</span>
+            <div>
+              <strong>En iPhone (Safari):</strong> Tocá el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba) y elegí <strong>"Agregar a inicio"</strong>.
+            </div>
+          </div>
+          <div class="install-step">
+            <span class="step-num">2</span>
+            <div>
+              <strong>En Android (Chrome):</strong> Tocá el menú <strong>⋮</strong> arriba a la derecha y elegí <strong>"Instalar aplicación"</strong> o <strong>"Agregar a pantalla principal"</strong>.
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-full" data-close-modal="modal-install-guide">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

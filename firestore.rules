@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Catálogo de productos, ventas, auditoría de administradores y cuentas permanentes de clientes
+    match /products/{productId} {
+      allow read, write: if true;
+    }
+    match /sales/{saleId} {
+      allow read, write: if true;
+    }
+    match /auditLogs/{logId} {
+      allow read, write: if true;
+    }
+    match /customers/{customerId} {
+      allow read, write: if true;
+    }
+  }
+}
