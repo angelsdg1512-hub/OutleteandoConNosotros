@@ -298,16 +298,16 @@ a {
   padding: 20px 16px;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(160deg, #FDF6F5 0%, #FBF9F6 50%, #F2F7F4 100%);
+  background: linear-gradient(155deg, #FBF0F1 0%, #FBF8F3 48%, #EAF4EE 100%);
 }
 
 .auth-backdrop {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 12% 14%, rgba(184, 41, 61, 0.11), transparent 42%),
-    radial-gradient(circle at 86% 18%, rgba(200, 155, 69, 0.14), transparent 36%),
-    radial-gradient(circle at 85% 84%, rgba(30, 90, 62, 0.11), transparent 44%);
+    radial-gradient(circle at 12% 14%, rgba(184, 41, 61, 0.16), transparent 44%),
+    radial-gradient(circle at 86% 18%, rgba(200, 155, 69, 0.2), transparent 38%),
+    radial-gradient(circle at 84% 86%, rgba(30, 90, 62, 0.16), transparent 46%);
   pointer-events: none;
 }
 
@@ -316,10 +316,10 @@ a {
   width: 100%;
   max-width: 420px;
   background: var(--surface);
-  border: 1px solid rgba(200, 155, 69, 0.26);
+  border: 1.5px solid rgba(200, 155, 69, 0.34);
   border-radius: 26px;
   padding: 28px 22px 24px;
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 20px 48px rgba(130, 32, 46, 0.14);
   overflow: hidden;
 }
 
@@ -329,8 +329,18 @@ a {
   top: 0;
   left: 0;
   right: 0;
-  height: 4px;
+  height: 5px;
   background: linear-gradient(90deg, var(--primary) 0%, var(--gold) 50%, var(--sage) 100%);
+}
+
+.auth-card::after {
+  content: '❄';
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  font-size: 1.15rem;
+  color: rgba(200, 155, 69, 0.42);
+  pointer-events: none;
 }
 
 .holiday-pill {
@@ -599,11 +609,23 @@ a {
 .store-hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #FFF5F5 0%, #FAF3E8 58%, #EEF5F0 100%);
-  border: 1px solid rgba(200, 155, 69, 0.34);
+  background: linear-gradient(135deg, #8F1B2C 0%, #B8293D 55%, #1E5A3E 135%);
+  border: 1.5px solid rgba(232, 198, 122, 0.45);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 20px 22px;
   margin-bottom: 16px;
+  color: #fff;
+  box-shadow: 0 12px 28px rgba(152, 29, 47, 0.2);
+}
+
+.store-hero::before {
+  content: '✦';
+  position: absolute;
+  right: 68px;
+  top: 16px;
+  font-size: 1.1rem;
+  color: rgba(247, 224, 163, 0.55);
+  pointer-events: none;
 }
 
 .store-hero::after {
@@ -612,9 +634,9 @@ a {
   right: 16px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 4.2rem;
+  font-size: 4.5rem;
   line-height: 1;
-  color: rgba(200, 155, 69, 0.16);
+  color: rgba(255, 245, 224, 0.16);
   pointer-events: none;
   user-select: none;
 }
@@ -630,22 +652,26 @@ a {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--primary);
+  color: #F7DF9E;
   margin-bottom: 4px;
 }
 
 .store-hero h2 {
   margin: 0 0 6px;
   font-family: 'Playfair Display', Georgia, serif;
-  font-size: 1.48rem;
-  color: var(--ink);
+  font-size: 1.52rem;
+  color: #fff;
 }
 
 .store-hero p {
   margin: 0;
   font-size: 0.9rem;
-  color: var(--ink-soft);
+  color: rgba(255, 250, 246, 0.9);
   line-height: 1.45;
+}
+
+.store-hero strong {
+  color: #FFE7AC;
 }
 
 .store-controls {
@@ -707,9 +733,10 @@ a {
 }
 
 .chip.active {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: linear-gradient(135deg, var(--primary), #C9394B);
+  border-color: var(--gold);
   color: #fff;
+  box-shadow: 0 4px 12px rgba(184, 41, 61, 0.22);
 }
 
 /* ==================== PRODUCTS GRID ==================== */
@@ -1464,6 +1491,16 @@ a {
 
 .nav-item.active {
   color: var(--primary);
+  position: relative;
+}
+
+.nav-item.active::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+  margin-top: -1px;
 }
 
 .nav-icon-wrap {
@@ -1855,6 +1892,47 @@ a {
 }
 
 /* ==================== AMBIENTE NAVIDEÑO SUTIL ==================== */
+.holiday-lights {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: 11px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, rgba(250, 242, 224, 0.55), transparent);
+  border-top: 1px solid rgba(200, 155, 69, 0.16);
+  pointer-events: none;
+}
+
+.holiday-lights span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  animation: lightTwinkle 2.8s ease-in-out infinite;
+}
+
+.holiday-lights span:nth-child(3n + 1) {
+  background: #D93848;
+  box-shadow: 0 0 6px rgba(217, 56, 72, 0.65);
+  animation-delay: 0s;
+}
+
+.holiday-lights span:nth-child(3n + 2) {
+  background: #E2B34B;
+  box-shadow: 0 0 7px rgba(226, 179, 75, 0.8);
+  animation-delay: 0.9s;
+}
+
+.holiday-lights span:nth-child(3n) {
+  background: #2B7A54;
+  box-shadow: 0 0 6px rgba(43, 122, 84, 0.65);
+  animation-delay: 1.8s;
+}
+
+@keyframes lightTwinkle {
+  0%, 100% { opacity: 0.48; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
 .snow-layer {
   position: fixed;
   inset: 0;
@@ -1865,46 +1943,60 @@ a {
 
 .snowflake {
   position: absolute;
-  top: -24px;
-  color: var(--gold);
+  top: -26px;
   opacity: 0;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   user-select: none;
   animation: snowFall linear infinite;
 }
 
-.snowflake:nth-child(odd) { color: rgba(184, 41, 61, 0.24); }
-.snowflake:nth-child(even) { color: rgba(200, 155, 69, 0.34); }
+.snowflake:nth-child(3n + 1) { color: rgba(184, 41, 61, 0.36); }
+.snowflake:nth-child(3n + 2) { color: rgba(200, 155, 69, 0.52); }
+.snowflake:nth-child(3n)     { color: rgba(30, 90, 62, 0.32); }
 
-.snowflake:nth-child(1)  { left: 6%;  font-size: 0.82rem; animation-duration: 15s; animation-delay: 0s; }
-.snowflake:nth-child(2)  { left: 16%; font-size: 0.65rem; animation-duration: 19s; animation-delay: 3s; }
-.snowflake:nth-child(3)  { left: 27%; font-size: 0.72rem; animation-duration: 17s; animation-delay: 6s; }
-.snowflake:nth-child(4)  { left: 38%; font-size: 0.62rem; animation-duration: 21s; animation-delay: 2s; }
-.snowflake:nth-child(5)  { left: 50%; font-size: 0.85rem; animation-duration: 16s; animation-delay: 8s; }
-.snowflake:nth-child(6)  { left: 61%; font-size: 0.64rem; animation-duration: 20s; animation-delay: 1s; }
-.snowflake:nth-child(7)  { left: 72%; font-size: 0.74rem; animation-duration: 18s; animation-delay: 5s; }
-.snowflake:nth-child(8)  { left: 82%; font-size: 0.62rem; animation-duration: 22s; animation-delay: 9s; }
-.snowflake:nth-child(9)  { left: 91%; font-size: 0.80rem; animation-duration: 17s; animation-delay: 4s; }
-.snowflake:nth-child(10) { left: 45%; font-size: 0.68rem; animation-duration: 23s; animation-delay: 11s; }
+.snowflake:nth-child(1)  { left: 4%;  font-size: 0.92rem; animation-duration: 13s; animation-delay: 0s; }
+.snowflake:nth-child(2)  { left: 11%; font-size: 0.78rem; animation-duration: 17s; animation-delay: 2.5s; }
+.snowflake:nth-child(3)  { left: 18%; font-size: 0.74rem; animation-duration: 15s; animation-delay: 5s; }
+.snowflake:nth-child(4)  { left: 25%; font-size: 0.66rem; animation-duration: 19s; animation-delay: 1s; }
+.snowflake:nth-child(5)  { left: 32%; font-size: 0.95rem; animation-duration: 14s; animation-delay: 7s; }
+.snowflake:nth-child(6)  { left: 39%; font-size: 0.80rem; animation-duration: 18s; animation-delay: 3.5s; }
+.snowflake:nth-child(7)  { left: 46%; font-size: 0.72rem; animation-duration: 16s; animation-delay: 9s; }
+.snowflake:nth-child(8)  { left: 53%; font-size: 0.64rem; animation-duration: 20s; animation-delay: 0.8s; }
+.snowflake:nth-child(9)  { left: 60%; font-size: 0.90rem; animation-duration: 14.5s; animation-delay: 4.5s; }
+.snowflake:nth-child(10) { left: 67%; font-size: 0.82rem; animation-duration: 17.5s; animation-delay: 8.5s; }
+.snowflake:nth-child(11) { left: 74%; font-size: 0.74rem; animation-duration: 15.5s; animation-delay: 2s; }
+.snowflake:nth-child(12) { left: 81%; font-size: 0.94rem; animation-duration: 13.5s; animation-delay: 6.5s; }
+.snowflake:nth-child(13) { left: 87%; font-size: 0.68rem; animation-duration: 19.5s; animation-delay: 10s; }
+.snowflake:nth-child(14) { left: 93%; font-size: 0.82rem; animation-duration: 16.5s; animation-delay: 3s; }
+.snowflake:nth-child(15) { left: 29%; font-size: 0.76rem; animation-duration: 18.5s; animation-delay: 11s; }
+.snowflake:nth-child(16) { left: 70%; font-size: 0.88rem; animation-duration: 15s; animation-delay: 12s; }
 
 @keyframes snowFall {
   0% {
-    transform: translate3d(0, -10px, 0) rotate(0deg);
+    transform: translate3d(0, -12px, 0) rotate(0deg);
     opacity: 0;
   }
-  12% {
-    opacity: 0.55;
+  10% {
+    opacity: 0.78;
   }
-  85% {
-    opacity: 0.38;
+  50% {
+    transform: translate3d(18px, 50vh, 0) rotate(90deg);
+    opacity: 0.68;
+  }
+  88% {
+    opacity: 0.5;
   }
   100% {
-    transform: translate3d(18px, 102vh, 0) rotate(140deg);
+    transform: translate3d(-12px, 102vh, 0) rotate(180deg);
     opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .snow-layer,
+  .holiday-lights span {
+    animation: none;
+  }
   .snow-layer {
     display: none;
   }

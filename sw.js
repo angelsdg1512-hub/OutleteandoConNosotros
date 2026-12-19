@@ -1,4 +1,4 @@
-const CACHE_NAME = 'outleteando-v1.1.0-navidad';
+const CACHE_NAME = 'outleteando-v1.2.0-navidad';
 const APP_SHELL = [
   './',
   './index.html',
