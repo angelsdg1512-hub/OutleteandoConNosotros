@@ -1,12 +1,12 @@
-const CACHE_NAME = 'outleteando-v1.2.0-navidad';
+const CACHE_NAME = 'outleteando-v1.2.1-navidad';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css',
+  './css/styles.css?v=20261218c',
   './js/config.js',
   './js/store.js',
-  './js/app.js',
+  './js/app.js?v=20261218c',
   './assets/logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
@@ -49,11 +49,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML/JS/CSS so app updates reach installed phones automatically
+  // Network-first (bypassing stale 10-min HTTP cache) so app updates reach installed phones immediately
   const isSameOrigin = url.origin === self.location.origin;
   if (isSameOrigin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((networkRes) => {
           if (networkRes && networkRes.status === 200) {
             const copy = networkRes.clone();
