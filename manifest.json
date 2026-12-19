@@ -6,8 +6,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAF8F6",
-  "theme_color": "#C83E6B",
+  "background_color": "#FBF9F6",
+  "theme_color": "#B8293D",
   "lang": "es-CR",
   "categories": ["shopping", "lifestyle"],
   "icons": [

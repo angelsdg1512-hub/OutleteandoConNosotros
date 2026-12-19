@@ -447,7 +447,7 @@ function renderStoreView() {
     ui.session.role === 'customer'
       ? ui.session.customer.name.split(' ')[0]
       : ui.session.adminName;
-  $('store-greeting').textContent = `¡Hola, ${firstName}!`;
+  $('store-greeting').textContent = `¡Felices Fiestas, ${firstName}!`;
 
   // Categories chips
   const chipsContainer = $('category-chips');
