@@ -23,15 +23,20 @@ Esta aplicación es una **PWA (Progressive Web App) instalable** para **Android 
 
 ---
 
-## Paso 2: Publicar gratis en GitHub Pages (para que funcione sin PC)
+## Paso 2: Publicar gratis en Firebase Hosting (enlace limpio del negocio)
 
-1. Subí los cambios a tu repositorio de GitHub (`git add .`, `git commit`, `git push`).
-2. Entrá a tu repositorio en GitHub: `https://github.com/angelsdg1512-hub/OutleteandoConNosotros`.
-3. Andá a **Settings (Configuración)** → **Pages** (menú izquierdo).
-4. En **Build and deployment → Source**, seleccioná **Deploy from a branch**.
-5. En **Branch**, elegí **`master`** y carpeta **`/ (root)`**, luego presioná **Save**.
-6. Esperá ~1 minuto y tu app quedará publicada permanentemente en:
-   **`https://angelsdg1512-hub.github.io/OutleteandoConNosotros/`**
+El proyecto ya incluye `firebase.json`, `.firebaserc` y despliegue automático en `.github/workflows/firebase-hosting.yml` para que tu enlace público sea:
+**`https://outleteando-con-nosotros.web.app`** (sin mostrar tu usuario de GitHub).
+
+Para activarlo una única vez desde el navegador (sin instalar nada en la PC):
+1. En Firebase Console (`outleteando-con-nosotros`), entrá a **Compilación → Hosting** y tocá **Comenzar** (dale *Siguiente → Siguiente → Ir a la consola*).
+2. Entrá a Google Cloud Service Accounts de tu proyecto: `https://console.cloud.google.com/iam-admin/serviceaccounts?project=outleteando-con-nosotros`.
+3. Tocá **+ Crear cuenta de servicio**, poné de nombre `github-hosting`, dale **Crear y continuar**, asignale el rol **Administrador de Firebase** (`Firebase Admin`) y guardá.
+4. Entrá a esa cuenta creada → pestaña **Claves (Keys)** → **Agregar clave → Crear clave nueva → JSON** (se descargará un archivo `.json`).
+5. Abrí ese archivo `.json` con el Bloc de notas, copiá todo su contenido y pegalo en tu repositorio de GitHub en **Settings → Secrets and variables → Actions → New repository secret** con el nombre exacto: `FIREBASE_SERVICE_ACCOUNT`.
+6. En GitHub entrá a la pestaña **Actions → Publicar en Firebase Hosting → Run workflow**. ¡En ~40 segundos tu app queda activa y actualizándose sola en **`https://outleteando-con-nosotros.web.app`**!
+
+*(Alternativa: GitHub Pages en `https://angelsdg1512-hub.github.io/OutleteandoConNosotros/` también sigue funcionando de respaldo).*
 
 ---
 

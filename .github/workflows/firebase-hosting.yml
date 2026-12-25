@@ -1,0 +1,25 @@
+name: Publicar en Firebase Hosting
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  deploy_hosting:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Publicar PWA en Firebase Hosting (outleteando-con-nosotros.web.app)
+        if: env.FIREBASE_SECRET_READY == 'true'
+        env:
+          FIREBASE_SECRET_READY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: outleteando-con-nosotros
