@@ -1,4 +1,4 @@
-import { APP_CONFIG, getActiveFirebaseConfig } from './config.js?v=20261224a';
+import { APP_CONFIG, getActiveFirebaseConfig } from './config.js?v=20261224b';
 
 const DB_NAME = 'OutleteandoConNosotrosDB';
 const DB_VERSION = 2;
@@ -183,6 +183,7 @@ class DataStore {
     this.unsubscribes = [];
     this.ready = false;
     this.initPromise = null;
+    this.lastWriteAt = 0;
   }
 
   subscribe(callback) {
@@ -275,7 +276,9 @@ class DataStore {
                 resolve();
               }
             } else {
-              this.emit(colName === 'products' && hadProducts ? 'products-live' : 'update');
+              const isRemoteLive =
+                colName === 'products' && hadProducts && Date.now() - this.lastWriteAt > 1800;
+              this.emit(isRemoteLive ? 'products-live' : 'update');
             }
           },
           (error) => {
@@ -380,6 +383,7 @@ class DataStore {
   }
 
   async saveDoc(colName, item) {
+    this.lastWriteAt = Date.now();
     if (this.mode === 'firebase') {
       const ref = this.fsApi.doc(this.firestore, colName, item.id);
       await this.fsApi.setDoc(ref, item, { merge: true });
@@ -448,6 +452,7 @@ class DataStore {
       category: data.category || 'Otros',
       image: data.image || makeSampleSvg('#FBEBF0', '#F4DDD4', '🛍️', data.name.slice(0, 16)),
       available: data.available !== false,
+      inCatalog: true,
       createdBy: adminName,
       createdAt: now,
       updatedBy: adminName,
@@ -525,35 +530,519 @@ class DataStore {
     });
   }
 
-  async createSale({ customer, items, notes }) {
+  buildProductSnapshot(prod) {
+    return {
+      id: prod.id,
+      name: prod.name,
+      price: Number(prod.price),
+      description: prod.description || '',
+      category: prod.category || 'Otros',
+      image: prod.image || '',
+      createdBy: prod.createdBy || 'Admin',
+      createdAt: prod.createdAt || Date.now()
+    };
+  }
+
+  async reserveProductForCart({ customer, productId, qty = 1 }) {
+    const prod = this.state.products.find((p) => p.id === productId);
+    if (!prod || prod.available === false) {
+      throw new Error('Este producto no está disponible.');
+    }
+    if (prod.inCatalog === false && prod.reservedByCustomerId !== customer.id) {
+      throw new Error('Este producto ya fue apartado del catálogo.');
+    }
+
     const now = Date.now();
-    const total = items.reduce((sum, it) => sum + Number(it.price) * Number(it.qty), 0);
-    const sale = {
+    let cartSale = this.state.sales.find(
+      (s) => s.customerId === customer.id && s.status === 'En carrito'
+    );
+
+    const snapshot = this.buildProductSnapshot(prod);
+
+    if (cartSale) {
+      const items = cartSale.items.map((it) => ({ ...it }));
+      const existingItem = items.find((it) => it.productId === prod.id && !it.reincorporated);
+      if (existingItem) {
+        existingItem.qty = Number(existingItem.qty) + Number(qty);
+        existingItem.subtotal = Number(existingItem.price) * existingItem.qty;
+        existingItem.productSnapshot = existingItem.productSnapshot || snapshot;
+      } else {
+        items.push({
+          productId: prod.id,
+          name: prod.name,
+          price: Number(prod.price),
+          qty: Number(qty),
+          subtotal: Number(prod.price) * Number(qty),
+          image: prod.image || '',
+          reincorporated: false,
+          productSnapshot: snapshot
+        });
+      }
+      const activeItems = items.filter((it) => !it.reincorporated);
+      cartSale = {
+        ...cartSale,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        customerPhoneFormatted: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
+        items,
+        total: activeItems.reduce((sum, it) => sum + Number(it.subtotal || 0), 0),
+        updatedAt: now
+      };
+    } else {
+      const item = {
+        productId: prod.id,
+        name: prod.name,
+        price: Number(prod.price),
+        qty: Number(qty),
+        subtotal: Number(prod.price) * Number(qty),
+        image: prod.image || '',
+        reincorporated: false,
+        productSnapshot: snapshot
+      };
+      cartSale = {
+        id: uid('sale'),
+        orderCode: generateOrderCode(),
+        customerId: customer.id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        customerPhoneFormatted: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
+        items: [item],
+        total: item.subtotal,
+        notes: '',
+        paymentMethod: 'SINPE Móvil',
+        sinpeNumber: '61370422',
+        sinpeHolder: 'Nidia Guerrero Jiménez',
+        status: 'En carrito',
+        isCartOnly: true,
+        createdAt: now,
+        updatedAt: now
+      };
+    }
+
+    const updatedProd = {
+      ...prod,
+      inCatalog: false,
+      reservedByCustomerId: customer.id,
+      reservedByCustomerName: customer.name,
+      reservedByCustomerPhone: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
+      reservedSaleId: cartSale.id,
+      reservedAt: now,
+      updatedAt: now
+    };
+
+    // Optimistic in-memory update so UI removes from catalog and keeps in cart immediately
+    this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+    const saleIdx = this.state.sales.findIndex((s) => s.id === cartSale.id);
+    if (saleIdx >= 0) {
+      this.state.sales[saleIdx] = cartSale;
+    } else {
+      this.state.sales.push(cartSale);
+    }
+    this.emit('update');
+
+    await Promise.all([
+      this.saveDoc('products', updatedProd),
+      this.saveDoc('sales', cartSale)
+    ]);
+
+    return { product: updatedProd, sale: cartSale };
+  }
+
+  async updateCartReservationQty({ customer, productId, newQty }) {
+    const cartSale = this.state.sales.find(
+      (s) => s.customerId === customer.id && s.status === 'En carrito'
+    );
+    if (!cartSale) return;
+
+    if (newQty <= 0) {
+      await this.removeCartReservationItem({ customer, productId });
+      return;
+    }
+
+    const now = Date.now();
+    const items = cartSale.items.map((it) => {
+      if (it.productId === productId && !it.reincorporated) {
+        return {
+          ...it,
+          qty: Number(newQty),
+          subtotal: Number(it.price) * Number(newQty)
+        };
+      }
+      return it;
+    });
+    const total = items
+      .filter((it) => !it.reincorporated)
+      .reduce((sum, it) => sum + Number(it.subtotal || 0), 0);
+
+    const updatedSale = {
+      ...cartSale,
+      items,
+      total,
+      updatedAt: now
+    };
+    this.state.sales = this.state.sales.map((s) => (s.id === updatedSale.id ? updatedSale : s));
+    this.emit('update');
+    await this.saveDoc('sales', updatedSale);
+  }
+
+  async removeCartReservationItem({ customer, productId }) {
+    const cartSale = this.state.sales.find(
+      (s) => s.customerId === customer.id && s.status === 'En carrito'
+    );
+    const prod = this.state.products.find((p) => p.id === productId);
+    const now = Date.now();
+
+    if (!cartSale) {
+      if (prod && prod.reservedByCustomerId === customer.id) {
+        const updatedProd = { ...prod, reservedByCustomerId: null, updatedAt: now };
+        this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+        await this.saveDoc('products', updatedProd);
+      }
+      return;
+    }
+
+    const activeItems = cartSale.items.filter((it) => !it.reincorporated);
+    const removedItem = activeItems.find((it) => it.productId === productId);
+    const remainingItems = cartSale.items.filter((it) => it.productId !== productId);
+
+    if (remainingItems.filter((it) => !it.reincorporated).length === 0) {
+      // Only item in cart -> turn this cart reservation into a Cancelado pedido so Admin can reincorporate it
+      const cancelledSale = {
+        ...cartSale,
+        status: 'Cancelado',
+        isCartOnly: true,
+        notes: cartSale.notes || 'Cliente quitó el producto del carrito',
+        updatedAt: now
+      };
+      this.state.sales = this.state.sales.map((s) => (s.id === cancelledSale.id ? cancelledSale : s));
+
+      const saves = [this.saveDoc('sales', cancelledSale)];
+      if (prod) {
+        const updatedProd = {
+          ...prod,
+          inCatalog: false,
+          reservedByCustomerId: null,
+          reservedSaleId: cancelledSale.id,
+          updatedAt: now
+        };
+        this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+        saves.push(this.saveDoc('products', updatedProd));
+      }
+      this.emit('update');
+      await Promise.all(saves);
+      return;
+    }
+
+    // Multiple items in cart -> keep remaining items in active cartSale and split removed item into Cancelado pedido
+    const updatedCartSale = {
+      ...cartSale,
+      items: remainingItems,
+      total: remainingItems
+        .filter((it) => !it.reincorporated)
+        .reduce((sum, it) => sum + Number(it.subtotal || 0), 0),
+      updatedAt: now
+    };
+
+    const discardedSale = {
       id: uid('sale'),
       orderCode: generateOrderCode(),
       customerId: customer.id,
       customerName: customer.name,
       customerPhone: customer.phone,
       customerPhoneFormatted: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
-      items: items.map((it) => ({
+      items: removedItem ? [removedItem] : [],
+      total: removedItem ? Number(removedItem.subtotal || 0) : 0,
+      notes: 'Cliente quitó el producto del carrito',
+      paymentMethod: 'SINPE Móvil',
+      sinpeNumber: '61370422',
+      sinpeHolder: 'Nidia Guerrero Jiménez',
+      status: 'Cancelado',
+      isCartOnly: true,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    this.state.sales = this.state.sales
+      .map((s) => (s.id === updatedCartSale.id ? updatedCartSale : s))
+      .concat(discardedSale);
+
+    const saves = [
+      this.saveDoc('sales', updatedCartSale),
+      this.saveDoc('sales', discardedSale)
+    ];
+
+    if (prod) {
+      const updatedProd = {
+        ...prod,
+        inCatalog: false,
+        reservedByCustomerId: null,
+        reservedSaleId: discardedSale.id,
+        updatedAt: now
+      };
+      this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+      saves.push(this.saveDoc('products', updatedProd));
+    }
+
+    this.emit('update');
+    await Promise.all(saves);
+  }
+
+  async discardCustomerCart(customer) {
+    if (!customer) return;
+    const cartSale = this.state.sales.find(
+      (s) => s.customerId === customer.id && s.status === 'En carrito'
+    );
+    const now = Date.now();
+    const saves = [];
+
+    if (cartSale) {
+      const cancelledSale = {
+        ...cartSale,
+        status: 'Cancelado',
+        isCartOnly: true,
+        notes: cartSale.notes || 'Cliente vació el carrito',
+        updatedAt: now
+      };
+      this.state.sales = this.state.sales.map((s) => (s.id === cancelledSale.id ? cancelledSale : s));
+      saves.push(this.saveDoc('sales', cancelledSale));
+
+      for (const it of cartSale.items) {
+        const prod = this.state.products.find((p) => p.id === it.productId);
+        if (prod && prod.reservedByCustomerId === customer.id) {
+          const updatedProd = {
+            ...prod,
+            inCatalog: false,
+            reservedByCustomerId: null,
+            reservedSaleId: cancelledSale.id,
+            updatedAt: now
+          };
+          this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+          saves.push(this.saveDoc('products', updatedProd));
+        }
+      }
+    } else {
+      // Clear any lingering reservation flags for this customer
+      for (const prod of this.state.products) {
+        if (prod.reservedByCustomerId === customer.id) {
+          const updatedProd = { ...prod, reservedByCustomerId: null, updatedAt: now };
+          this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+          saves.push(this.saveDoc('products', updatedProd));
+        }
+      }
+    }
+
+    if (saves.length) {
+      this.emit('update');
+      await Promise.all(saves);
+    }
+  }
+
+  async createSale({ customer, items, notes, fromCart = false }) {
+    const now = Date.now();
+    const total = items.reduce((sum, it) => sum + Number(it.price) * Number(it.qty), 0);
+
+    const existingCartSale = fromCart
+      ? this.state.sales.find((s) => s.customerId === customer.id && s.status === 'En carrito')
+      : null;
+
+    const saleId = existingCartSale ? existingCartSale.id : uid('sale');
+    const orderCode = existingCartSale ? existingCartSale.orderCode : generateOrderCode();
+
+    const enrichedItems = items.map((it) => {
+      const prod = this.state.products.find((p) => p.id === it.productId);
+      const prevCartItem = existingCartSale?.items?.find((ci) => ci.productId === it.productId);
+      return {
         productId: it.productId,
         name: it.name,
         price: Number(it.price),
         qty: Number(it.qty),
-        subtotal: Number(it.price) * Number(it.qty)
-      })),
+        subtotal: Number(it.price) * Number(it.qty),
+        image: prod?.image || prevCartItem?.image || it.image || '',
+        reincorporated: false,
+        productSnapshot:
+          (prod ? this.buildProductSnapshot(prod) : null) ||
+          prevCartItem?.productSnapshot ||
+          {
+            id: it.productId,
+            name: it.name,
+            price: Number(it.price),
+            description: '',
+            category: 'Otros',
+            image: it.image || '',
+            createdBy: 'Admin',
+            createdAt: now
+          }
+      };
+    });
+
+    const sale = {
+      id: saleId,
+      orderCode,
+      customerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      customerPhoneFormatted: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
+      items: enrichedItems,
       total,
       notes: (notes || '').trim(),
       paymentMethod: 'SINPE Móvil',
       sinpeNumber: '61370422',
       sinpeHolder: 'Nidia Guerrero Jiménez',
       status: 'Pendiente',
+      isCartOnly: false,
       createdAt: now,
       updatedAt: now
     };
 
-    await this.saveDoc('sales', sale);
+    const saves = [this.saveDoc('sales', sale)];
+
+    for (const it of enrichedItems) {
+      const prod = this.state.products.find((p) => p.id === it.productId);
+      if (prod) {
+        const updatedProd = {
+          ...prod,
+          inCatalog: false,
+          reservedByCustomerId: null,
+          reservedByCustomerName: customer.name,
+          reservedByCustomerPhone: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
+          reservedSaleId: sale.id,
+          reservedAt: prod.reservedAt || now,
+          updatedAt: now
+        };
+        this.state.products = this.state.products.map((p) => (p.id === prod.id ? updatedProd : p));
+        saves.push(this.saveDoc('products', updatedProd));
+      }
+    }
+
+    if (existingCartSale) {
+      this.state.sales = this.state.sales.map((s) => (s.id === sale.id ? sale : s));
+    } else {
+      this.state.sales.push(sale);
+    }
+    this.emit('update');
+
+    await Promise.all(saves);
     return sale;
+  }
+
+  async reincorporateProductFromSale(saleId, productId, adminName) {
+    const sale = this.state.sales.find((s) => s.id === saleId);
+    if (!sale) throw new Error('Pedido no encontrado.');
+
+    const saleItem = sale.items.find((it) => it.productId === productId);
+    if (!saleItem) throw new Error('Producto no encontrado en este pedido.');
+
+    const now = Date.now();
+    const existingProd = this.state.products.find((p) => p.id === productId);
+    const snap = saleItem.productSnapshot || {};
+
+    const restoredProduct = existingProd
+      ? {
+          ...existingProd,
+          inCatalog: true,
+          available: true,
+          reservedByCustomerId: null,
+          reservedByCustomerName: null,
+          reservedByCustomerPhone: null,
+          reservedSaleId: null,
+          reservedAt: null,
+          updatedBy: adminName,
+          updatedAt: now
+        }
+      : {
+          id: productId,
+          name: snap.name || saleItem.name,
+          price: Number(snap.price || saleItem.price || 0),
+          description: snap.description || 'Producto reincorporado al catálogo.',
+          category: snap.category || 'Otros',
+          image:
+            snap.image ||
+            saleItem.image ||
+            makeSampleSvg('#FBEBF0', '#F4DDD4', '🛍️', (saleItem.name || 'Producto').slice(0, 16)),
+          available: true,
+          inCatalog: true,
+          reservedByCustomerId: null,
+          reservedByCustomerName: null,
+          reservedByCustomerPhone: null,
+          reservedSaleId: null,
+          reservedAt: null,
+          createdBy: snap.createdBy || adminName,
+          createdAt: snap.createdAt || now,
+          updatedBy: adminName,
+          updatedAt: now
+        };
+
+    let updatedSale;
+    const otherActiveItems = sale.items.filter(
+      (it) => it.productId !== productId && !it.reincorporated
+    );
+
+    if (sale.status === 'En carrito' && otherActiveItems.length > 0) {
+      // Remove reincorporated item from customer's active cart sale so remaining items stay accurate
+      updatedSale = {
+        ...sale,
+        items: otherActiveItems,
+        total: otherActiveItems.reduce((sum, it) => sum + Number(it.subtotal || 0), 0),
+        updatedByAdmin: adminName,
+        updatedAt: now
+      };
+    } else {
+      const updatedItems = sale.items.map((it) =>
+        it.productId === productId
+          ? {
+              ...it,
+              reincorporated: true,
+              reincorporatedAt: now,
+              reincorporatedBy: adminName
+            }
+          : it
+      );
+      const activeRemainingItems = updatedItems.filter((it) => !it.reincorporated);
+      const anyRemainingActive = activeRemainingItems.length > 0;
+      const nextStatus =
+        !anyRemainingActive && (sale.status === 'En carrito' || sale.status === 'Pendiente')
+          ? 'Cancelado'
+          : sale.status;
+      const nextTotal = anyRemainingActive
+        ? activeRemainingItems.reduce((sum, it) => sum + Number(it.subtotal || 0), 0)
+        : sale.total;
+
+      updatedSale = {
+        ...sale,
+        items: updatedItems,
+        total: nextTotal,
+        status: nextStatus,
+        updatedByAdmin: adminName,
+        updatedAt: now
+      };
+    }
+
+    if (existingProd) {
+      this.state.products = this.state.products.map((p) =>
+        p.id === restoredProduct.id ? restoredProduct : p
+      );
+    } else {
+      this.state.products.push(restoredProduct);
+    }
+    this.state.sales = this.state.sales.map((s) => (s.id === updatedSale.id ? updatedSale : s));
+    this.emit('update');
+
+    await Promise.all([
+      this.saveDoc('products', restoredProduct),
+      this.saveDoc('sales', updatedSale),
+      this.saveDoc('auditLogs', {
+        id: uid('log'),
+        action: 'REINCORPORADO',
+        adminName,
+        productId: restoredProduct.id,
+        productName: restoredProduct.name,
+        productPrice: restoredProduct.price,
+        details: `Reincorporado al catálogo desde Pedido #${sale.orderCode} (${sale.customerName})`,
+        timestamp: now
+      })
+    ]);
+
+    return restoredProduct;
   }
 
   getAdminPasswordHash(adminName) {

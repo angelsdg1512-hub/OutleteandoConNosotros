@@ -145,6 +145,15 @@ a {
 }
 .btn-whatsapp:hover { background: #1B934A; }
 
+.btn-reincorporate {
+  background: var(--sage);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(30, 90, 62, 0.22);
+}
+.btn-reincorporate:hover {
+  background: #174931;
+}
+
 .whatsapp-icon {
   flex-shrink: 0;
 }
@@ -1243,6 +1252,55 @@ a {
   padding: 3px 0;
 }
 
+.order-item-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+  flex-wrap: wrap;
+}
+
+.order-item-admin-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.order-item-admin-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.order-item-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #F4EFEF;
+  border: 1px solid var(--border);
+}
+
+.order-item-admin-text {
+  min-width: 0;
+}
+
+.order-item-admin-title {
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.order-item-admin-price {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
 .order-card-bottom {
   display: flex;
   justify-content: space-between;
@@ -1317,6 +1375,23 @@ a {
 
 .notice-banner strong { display: block; color: #7C4B08; }
 .notice-banner span { color: #8A5B1A; }
+
+.reserved-notice-banner {
+  background: var(--sage-soft);
+  border: 1px solid rgba(30, 90, 62, 0.24);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+}
+
+.reserved-notice-banner strong { display: block; color: var(--sage); }
+.reserved-notice-banner span { color: var(--ink-soft); }
 
 .admin-product-row {
   background: var(--surface);
@@ -1422,6 +1497,7 @@ a {
 
 .audit-icon.AGREGADO { background: var(--sage-soft); color: var(--sage); }
 .audit-icon.EDITADO { background: var(--amber-soft); color: var(--amber); }
+.audit-icon.REINCORPORADO { background: var(--sage-soft); color: var(--sage); }
 .audit-icon.ELIMINADO { background: var(--danger-soft); color: var(--danger); }
 
 .audit-body { flex: 1; min-width: 0; }

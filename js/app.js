@@ -3,13 +3,13 @@ import {
   getActiveFirebaseConfig,
   saveFirebaseOverride,
   sha256Hex
-} from './config.js?v=20261224a';
+} from './config.js?v=20261224b';
 import {
   store,
   compressImageFile,
   formatPhoneDisplay,
   normalizePhone
-} from './store.js?v=20261224a';
+} from './store.js?v=20261224b';
 
 /* ==================== App Session & UI State ==================== */
 const SESSION_KEY = 'ocn_session_v1';
@@ -140,12 +140,62 @@ function closeModal(id) {
 }
 
 /* ==================== Cart Logic ==================== */
+function getCurrentBuyer() {
+  if (ui.session?.role === 'customer' && ui.session.customer) {
+    return ui.session.customer;
+  }
+  if (ui.session?.role === 'admin' && ui.session.adminName) {
+    return {
+      id: `admin_${ui.session.adminName.toLowerCase()}`,
+      name: `${ui.session.adminName} (Admin)`,
+      phone: APP_CONFIG.sinpe.number,
+      phoneFormatted: APP_CONFIG.sinpe.formatted
+    };
+  }
+  return null;
+}
+
+function syncCartWithStore() {
+  if (!store.ready) return;
+  const buyer = getCurrentBuyer();
+  if (!buyer) {
+    ui.cart = [];
+    saveCart();
+    return;
+  }
+  const activeCartSale = ui.snapshot.sales.find(
+    (s) => s.customerId === buyer.id && s.status === 'En carrito'
+  );
+  if (activeCartSale && Array.isArray(activeCartSale.items)) {
+    ui.cart = activeCartSale.items
+      .filter((it) => !it.reincorporated && Number(it.qty) > 0)
+      .map((it) => ({ productId: it.productId, qty: Number(it.qty) }));
+  } else {
+    ui.cart = [];
+  }
+  saveCart();
+}
+
 function getEnrichedCart() {
+  const buyer = getCurrentBuyer();
+  const activeCartSale = buyer
+    ? ui.snapshot.sales.find((s) => s.customerId === buyer.id && s.status === 'En carrito')
+    : null;
+  const saleItemsMap = new Map(
+    (activeCartSale?.items || [])
+      .filter((it) => !it.reincorporated)
+      .map((it) => [it.productId, it])
+  );
   const productsMap = new Map(ui.snapshot.products.map((p) => [p.id, p]));
   const enriched = [];
+
   for (const item of ui.cart) {
     const prod = productsMap.get(item.productId);
-    if (prod && prod.available !== false) {
+    const saleItem = saleItemsMap.get(item.productId);
+    const reservedForBuyer =
+      buyer && (prod?.reservedByCustomerId === buyer.id || Boolean(saleItem));
+
+    if (prod && (reservedForBuyer || (prod.available !== false && prod.inCatalog !== false))) {
       enriched.push({
         productId: prod.id,
         name: prod.name,
@@ -154,46 +204,83 @@ function getEnrichedCart() {
         qty: item.qty,
         subtotal: Number(prod.price) * item.qty
       });
+    } else if (saleItem) {
+      enriched.push({
+        productId: saleItem.productId,
+        name: saleItem.name,
+        price: Number(saleItem.price),
+        image: saleItem.image || saleItem.productSnapshot?.image || '',
+        qty: item.qty,
+        subtotal: Number(saleItem.price) * item.qty
+      });
     }
   }
   return enriched;
 }
 
-function addToCart(productId, qty = 1) {
+async function addToCart(productId, qty = 1) {
+  const buyer = getCurrentBuyer();
+  if (!buyer) return;
+
   const prod = ui.snapshot.products.find((p) => p.id === productId);
-  if (!prod || prod.available === false) {
-    toast('Este producto no está disponible.', 'error');
+  if (!prod || prod.available === false || (prod.inCatalog === false && prod.reservedByCustomerId !== buyer.id)) {
+    toast('Este producto ya no está disponible en el catálogo.', 'error');
     return;
   }
-  const existing = ui.cart.find((c) => c.productId === productId);
-  if (existing) {
-    existing.qty += qty;
-  } else {
-    ui.cart.push({ productId, qty });
+
+  try {
+    await store.reserveProductForCart({ customer: buyer, productId, qty });
+    syncCartWithStore();
+    updateCartBadgesAndBar();
+    if (ui.currentView === 'cart') renderCartView();
+    if (ui.currentView === 'store') renderStoreView();
+    toast(`"${prod.name}" agregado al carrito y apartado del catálogo`, 'success');
+  } catch (err) {
+    toast(err.message || 'No se pudo agregar al carrito.', 'error');
   }
-  saveCart();
-  updateCartBadgesAndBar();
-  if (ui.currentView === 'cart') renderCartView();
-  toast(`"${prod.name}" agregado al carrito`, 'success');
 }
 
-function setCartQty(productId, delta) {
+async function setCartQty(productId, delta) {
+  const buyer = getCurrentBuyer();
+  if (!buyer) return;
   const idx = ui.cart.findIndex((c) => c.productId === productId);
   if (idx === -1) return;
-  ui.cart[idx].qty += delta;
-  if (ui.cart[idx].qty <= 0) {
-    ui.cart.splice(idx, 1);
+
+  const nextQty = ui.cart[idx].qty + delta;
+  try {
+    await store.updateCartReservationQty({
+      customer: buyer,
+      productId,
+      newQty: nextQty
+    });
+    syncCartWithStore();
+    updateCartBadgesAndBar();
+    renderCartView();
+    if (nextQty <= 0) {
+      toast('Producto quitado de tu carrito.', 'default');
+    }
+  } catch (err) {
+    toast(err.message || 'Error al actualizar el carrito.', 'error');
   }
-  saveCart();
-  updateCartBadgesAndBar();
-  renderCartView();
 }
 
-function clearCart() {
+function clearLocalCart() {
   ui.cart = [];
   saveCart();
   updateCartBadgesAndBar();
-  renderCartView();
+  if (ui.currentView === 'cart') renderCartView();
+}
+
+async function discardCart() {
+  const buyer = getCurrentBuyer();
+  try {
+    if (buyer) {
+      await store.discardCustomerCart(buyer);
+    }
+    clearLocalCart();
+  } catch (err) {
+    toast(err.message || 'No se pudo vaciar el carrito.', 'error');
+  }
 }
 
 function updateCartBadgesAndBar() {
@@ -226,30 +313,20 @@ function updateCartBadgesAndBar() {
 }
 
 /* ==================== Checkout & SINPE Flow ==================== */
-async function performPurchase(items, notes = '') {
+async function performPurchase(items, notes = '', fromCart = false) {
   if (!items.length) {
     toast('No hay productos seleccionados para comprar.', 'error');
     return;
   }
 
-  let buyer;
-  if (ui.session?.role === 'customer') {
-    buyer = ui.session.customer;
-  } else if (ui.session?.role === 'admin') {
-    buyer = {
-      id: `admin_${ui.session.adminName.toLowerCase()}`,
-      name: `${ui.session.adminName} (Admin)`,
-      phone: APP_CONFIG.sinpe.number,
-      phoneFormatted: APP_CONFIG.sinpe.formatted
-    };
-  } else {
-    return;
-  }
+  const buyer = getCurrentBuyer();
+  if (!buyer) return;
 
   try {
-    const sale = await store.createSale({ customer: buyer, items, notes });
+    const sale = await store.createSale({ customer: buyer, items, notes, fromCart });
+    syncCartWithStore();
     showSinpeModal(sale);
-    toast('¡Compra registrada! Realizá tu depósito SINPE.', 'success');
+    toast('¡Pedido registrado!', 'success');
     return sale;
   } catch (err) {
     console.error(err);
@@ -258,12 +335,17 @@ async function performPurchase(items, notes = '') {
 }
 
 function showSinpeModal(sale) {
+  const activeItems =
+    sale.status !== 'Cancelado' && (sale.items || []).some((it) => !it.reincorporated)
+      ? sale.items.filter((it) => !it.reincorporated)
+      : sale.items || [];
+
   $('sinpe-order-id').textContent = `Pedido #${sale.orderCode}`;
   $('sinpe-total-amount').textContent = formatMoney(sale.total);
   $('sinpe-phone-display').textContent = APP_CONFIG.sinpe.formatted;
   $('sinpe-holder-display').textContent = APP_CONFIG.sinpe.holder;
 
-  const listHtml = sale.items
+  const listHtml = activeItems
     .map(
       (it) => `
       <div class="order-item-line">
@@ -280,20 +362,20 @@ function showSinpeModal(sale) {
 
   const customerPhone = sale.customerPhoneFormatted || formatPhoneDisplay(sale.customerPhone);
   const productLines =
-    sale.items.length === 1 && Number(sale.items[0].qty) === 1
+    activeItems.length === 1 && Number(activeItems[0].qty) === 1
       ? [
-          `Producto: ${sale.items[0].name}`,
-          `Valor: ${formatMoney(sale.items[0].price)}`
+          `Producto: ${activeItems[0].name}`,
+          `Valor: ${formatMoney(activeItems[0].price)}`
         ]
-      : sale.items.length === 1
+      : activeItems.length === 1
         ? [
-            `Producto: ${sale.items[0].name} (x${sale.items[0].qty})`,
-            `Valor unitario: ${formatMoney(sale.items[0].price)}`,
+            `Producto: ${activeItems[0].name} (x${activeItems[0].qty})`,
+            `Valor unitario: ${formatMoney(activeItems[0].price)}`,
             `Valor total: ${formatMoney(sale.total)}`
           ]
         : [
             `Productos:`,
-            ...sale.items.map((it) =>
+            ...activeItems.map((it) =>
               Number(it.qty) > 1
                 ? `• ${it.name} (x${it.qty} · ${formatMoney(it.price)} c/u) — ${formatMoney(it.subtotal)}`
                 : `• ${it.name} — ${formatMoney(it.price)}`
@@ -352,6 +434,7 @@ function enterApp() {
     navigateTo('store');
   }
 
+  syncCartWithStore();
   renderSyncBadge();
   renderAllCurrent();
 }
@@ -425,8 +508,10 @@ function renderAllCurrent() {
   renderSyncBadge();
   updateCartBadgesAndBar();
 
-  // Pending badge for admin
-  const pendingCount = ui.snapshot.sales.filter((s) => s.status === 'Pendiente').length;
+  // Pending + active cart reservations badge for admin
+  const pendingCount = ui.snapshot.sales.filter(
+    (s) => s.status === 'Pendiente' || s.status === 'En carrito'
+  ).length;
   const pendingBadge = $('nav-pending-badge');
   if (pendingBadge) {
     if (pendingCount > 0) {
@@ -489,6 +574,7 @@ function renderStoreView() {
 
   const q = ui.storeSearch.trim().toLowerCase();
   const filtered = ui.snapshot.products.filter((p) => {
+    if (p.inCatalog === false) return false;
     const matchCat = ui.selectedCategory === 'Todos' || p.category === ui.selectedCategory;
     const matchSearch =
       !q ||
@@ -538,7 +624,7 @@ function renderStoreView() {
 
 function openProductDetail(productId) {
   const p = ui.snapshot.products.find((x) => x.id === productId);
-  if (!p) return;
+  if (!p || p.inCatalog === false) return;
   ui.detailProductId = p.id;
   ui.detailQty = 1;
 
@@ -607,6 +693,8 @@ function renderCartView() {
 
 function statusBadgeClass(status) {
   switch (status) {
+    case 'En carrito':
+      return 'badge-primary';
     case 'Pagado':
     case 'Entregado':
       return 'badge-sage';
@@ -623,7 +711,9 @@ function renderCustomerOrdersView() {
       ? ui.session.customer.id
       : `admin_${ui.session.adminName.toLowerCase()}`;
 
-  const mySales = ui.snapshot.sales.filter((s) => s.customerId === custId);
+  const mySales = ui.snapshot.sales.filter(
+    (s) => s.customerId === custId && s.status !== 'En carrito' && !s.isCartOnly
+  );
   $('my-orders-count').textContent = `${mySales.length} ${mySales.length === 1 ? 'pedido' : 'pedidos'}`;
 
   const list = $('my-orders-list');
@@ -687,7 +777,11 @@ function renderAccountView() {
 
   const cust = ui.session.customer;
   const mySales = ui.snapshot.sales.filter(
-    (s) => s.customerId === cust.id && s.status !== 'Cancelado'
+    (s) =>
+      s.customerId === cust.id &&
+      s.status !== 'Cancelado' &&
+      s.status !== 'En carrito' &&
+      !s.isCartOnly
   );
   const totalSpent = mySales.reduce((sum, s) => sum + Number(s.total || 0), 0);
 
@@ -701,14 +795,29 @@ function renderAccountView() {
 
 /* ==================== ADMIN VIEWS ==================== */
 function renderAdminProductsView() {
+  const reservedCount = ui.snapshot.products.filter((p) => p.inCatalog === false).length;
+  const reservedNotice = $('reserved-products-notice');
+  if (reservedNotice) {
+    if (reservedCount > 0) {
+      $('reserved-products-title').textContent =
+        reservedCount === 1
+          ? '1 producto apartado fuera del catálogo'
+          : `${reservedCount} productos apartados fuera del catálogo`;
+      reservedNotice.classList.remove('hidden');
+    } else {
+      reservedNotice.classList.add('hidden');
+    }
+  }
+
   const q = ui.adminProductSearch.trim().toLowerCase();
   const filtered = ui.snapshot.products.filter(
     (p) =>
-      !q ||
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.description || '').toLowerCase().includes(q) ||
-      (p.category || '').toLowerCase().includes(q) ||
-      (p.createdBy || '').toLowerCase().includes(q)
+      p.inCatalog !== false &&
+      (!q ||
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.createdBy || '').toLowerCase().includes(q))
   );
 
   const list = $('admin-products-list');
@@ -748,9 +857,14 @@ function renderAdminProductsView() {
 
 function renderAdminSalesView() {
   const allSales = ui.snapshot.sales;
-  const activeSales = allSales.filter((s) => s.status !== 'Cancelado');
+  const productsMap = new Map(ui.snapshot.products.map((p) => [p.id, p]));
+  const activeSales = allSales.filter(
+    (s) => s.status !== 'Cancelado' && s.status !== 'En carrito' && !s.isCartOnly
+  );
   const totalRevenue = activeSales.reduce((sum, s) => sum + Number(s.total || 0), 0);
-  const pendingCount = allSales.filter((s) => s.status === 'Pendiente').length;
+  const pendingCount = allSales.filter(
+    (s) => s.status === 'Pendiente' || s.status === 'En carrito'
+  ).length;
   const completedCount = allSales.filter(
     (s) => s.status === 'Pagado' || s.status === 'Entregado'
   ).length;
@@ -767,7 +881,8 @@ function renderAdminSalesView() {
       !q ||
       (s.orderCode || '').toLowerCase().includes(q) ||
       (s.customerName || '').toLowerCase().includes(q) ||
-      (s.customerPhone || '').toLowerCase().includes(q);
+      (s.customerPhone || '').toLowerCase().includes(q) ||
+      (s.items || []).some((it) => (it.name || '').toLowerCase().includes(q));
     return matchStatus && matchQuery;
   });
 
@@ -782,8 +897,53 @@ function renderAdminSalesView() {
 
   empty.classList.add('hidden');
   list.innerHTML = filtered
-    .map(
-      (s) => `
+    .map((s) => {
+      const statusOptions =
+        s.status === 'En carrito'
+          ? ['En carrito', 'Pendiente', 'Pagado', 'Entregado', 'Cancelado']
+          : ['Pendiente', 'Pagado', 'Entregado', 'Cancelado'];
+
+      const itemsHtml = (s.items || [])
+        .map((it) => {
+          const prod = productsMap.get(it.productId);
+          const thumb = prod?.image || it.image || it.productSnapshot?.image || '';
+          const canReincorporate =
+            !it.reincorporated &&
+            (!prod || prod.inCatalog === false) &&
+            (!prod?.reservedSaleId || prod.reservedSaleId === s.id);
+
+          let actionHtml = '';
+          if (canReincorporate) {
+            actionHtml = `
+              <button
+                type="button"
+                class="btn btn-reincorporate btn-sm"
+                data-reincorporate-sale="${escapeHtml(s.id)}"
+                data-reincorporate-prod="${escapeHtml(it.productId)}"
+              >
+                ↩ Reincorporar al catálogo
+              </button>`;
+          } else if (it.reincorporated) {
+            actionHtml = `<span class="badge badge-sage">✓ Reincorporado</span>`;
+          } else if (prod && prod.inCatalog !== false) {
+            actionHtml = `<span class="badge badge-soft">En catálogo</span>`;
+          }
+
+          return `
+            <div class="order-item-admin-row">
+              <div class="order-item-admin-info">
+                ${thumb ? `<img class="order-item-thumb" src="${escapeHtml(thumb)}" alt="${escapeHtml(it.name)}" loading="lazy" />` : ''}
+                <div class="order-item-admin-text">
+                  <div class="order-item-admin-title">${it.qty}× ${escapeHtml(it.name)}</div>
+                  <div class="order-item-admin-price">${formatMoney(it.subtotal)}</div>
+                </div>
+              </div>
+              ${actionHtml}
+            </div>`;
+        })
+        .join('');
+
+      return `
       <article class="order-card">
         <div class="order-card-top">
           <div>
@@ -797,16 +957,8 @@ function renderAdminSalesView() {
         </div>
 
         <div class="order-items-mini">
-          ${s.items
-            .map(
-              (it) => `
-            <div class="order-item-line">
-              <span>${it.qty}× ${escapeHtml(it.name)}</span>
-              <strong>${formatMoney(it.subtotal)}</strong>
-            </div>`
-            )
-            .join('')}
-          ${s.notes ? `<div class="muted-xs" style="margin-top:6px;">Nota cliente: ${escapeHtml(s.notes)}</div>` : ''}
+          ${itemsHtml}
+          ${s.notes ? `<div class="muted-xs" style="margin-top:6px;">Nota: ${escapeHtml(s.notes)}</div>` : ''}
         </div>
 
         <div class="order-card-bottom">
@@ -815,7 +967,7 @@ function renderAdminSalesView() {
             ${s.updatedByAdmin ? `<div class="muted-xs">Actualizado por ${escapeHtml(s.updatedByAdmin)}</div>` : ''}
           </div>
           <select class="sale-status-select" data-sale-status="${escapeHtml(s.id)}">
-            ${['Pendiente', 'Pagado', 'Entregado', 'Cancelado']
+            ${statusOptions
               .map(
                 (st) =>
                   `<option value="${st}" ${s.status === st ? 'selected' : ''}>${st}</option>`
@@ -823,8 +975,8 @@ function renderAdminSalesView() {
               .join('')}
           </select>
         </div>
-      </article>`
-    )
+      </article>`;
+    })
     .join('');
 }
 
@@ -846,10 +998,11 @@ function renderAdminAuditView() {
     return;
   }
 
-  const icons = { AGREGADO: '+', EDITADO: '✎', ELIMINADO: '✕' };
+  const icons = { AGREGADO: '+', EDITADO: '✎', REINCORPORADO: '↩', ELIMINADO: '✕' };
   const verbs = {
     AGREGADO: 'añadió',
     EDITADO: 'editó',
+    REINCORPORADO: 'reincorporó al catálogo',
     ELIMINADO: 'eliminó'
   };
 
@@ -881,7 +1034,7 @@ function renderAdminCustomersView() {
   const q = ui.customersSearch.trim().toLowerCase();
   const salesByCustomer = new Map();
   ui.snapshot.sales.forEach((s) => {
-    if (s.status === 'Cancelado') return;
+    if (s.status === 'Cancelado' || s.status === 'En carrito' || s.isCartOnly) return;
     const cur = salesByCustomer.get(s.customerId) || { count: 0, spent: 0 };
     cur.count += 1;
     cur.spent += Number(s.total || 0);
@@ -1326,10 +1479,30 @@ function wireEvents() {
     const quickBuyBtn = e.target.closest('[data-quick-buy]');
     if (quickBuyBtn) {
       const prod = ui.snapshot.products.find((p) => p.id === quickBuyBtn.dataset.quickBuy);
-      if (!prod || prod.available === false) return;
-      performPurchase([
-        { productId: prod.id, name: prod.name, price: prod.price, qty: 1 }
-      ]);
+      if (!prod || prod.available === false || prod.inCatalog === false) return;
+      performPurchase(
+        [{ productId: prod.id, name: prod.name, price: prod.price, qty: 1 }],
+        '',
+        false
+      );
+      return;
+    }
+
+    // Admin reincorporate product back into catalog from Pedidos
+    const reincorporateBtn = e.target.closest('[data-reincorporate-prod]');
+    if (reincorporateBtn && ui.session?.role === 'admin') {
+      const saleId = reincorporateBtn.dataset.reincorporateSale;
+      const prodId = reincorporateBtn.dataset.reincorporateProd;
+      reincorporateBtn.disabled = true;
+      store
+        .reincorporateProductFromSale(saleId, prodId, ui.session.adminName)
+        .then((restored) => {
+          toast(`"${restored.name}" reincorporado al catálogo`, 'success');
+        })
+        .catch((err) => {
+          reincorporateBtn.disabled = false;
+          toast(err.message || 'No se pudo reincorporar el producto.', 'error');
+        });
       return;
     }
 
@@ -1434,32 +1607,37 @@ function wireEvents() {
     ui.detailQty += 1;
     $('detail-qty-val').textContent = String(ui.detailQty);
   });
-  $('detail-add-cart').addEventListener('click', () => {
-    addToCart(ui.detailProductId, ui.detailQty);
+  $('detail-add-cart').addEventListener('click', async () => {
+    const prodId = ui.detailProductId;
+    const qty = ui.detailQty;
     closeModal('modal-product-detail');
+    await addToCart(prodId, qty);
   });
   $('detail-buy-now').addEventListener('click', async () => {
     const prod = ui.snapshot.products.find((p) => p.id === ui.detailProductId);
-    if (!prod) return;
+    if (!prod || prod.inCatalog === false) return;
+    const qty = ui.detailQty;
     closeModal('modal-product-detail');
-    await performPurchase([
-      { productId: prod.id, name: prod.name, price: prod.price, qty: ui.detailQty }
-    ]);
+    await performPurchase(
+      [{ productId: prod.id, name: prod.name, price: prod.price, qty }],
+      '',
+      false
+    );
   });
 
   // Cart checkout & clear
-  $('clear-cart-btn').addEventListener('click', () => {
-    clearCart();
+  $('clear-cart-btn').addEventListener('click', async () => {
+    await discardCart();
     toast('Carrito vaciado.');
   });
   $('checkout-buy-btn').addEventListener('click', async () => {
     const items = getEnrichedCart();
     if (!items.length) return;
     const notes = $('order-notes').value;
-    const sale = await performPurchase(items, notes);
+    const sale = await performPurchase(items, notes, true);
     if (sale) {
       $('order-notes').value = '';
-      clearCart();
+      clearLocalCart();
     }
   });
 
@@ -1660,6 +1838,7 @@ async function bootstrap() {
       }
     }
 
+    syncCartWithStore();
     renderAllCurrent();
 
     if (changeType === 'products-live' && ui.session?.role === 'customer') {

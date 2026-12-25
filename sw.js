@@ -1,12 +1,12 @@
-const CACHE_NAME = 'outleteando-v1.3.0-navidad';
+const CACHE_NAME = 'outleteando-v1.4.0-navidad';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=20261224a',
-  './js/config.js?v=20261224a',
-  './js/store.js?v=20261224a',
-  './js/app.js?v=20261224a',
+  './css/styles.css?v=20261224b',
+  './js/config.js?v=20261224b',
+  './js/store.js?v=20261224b',
+  './js/app.js?v=20261224b',
   './assets/logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
