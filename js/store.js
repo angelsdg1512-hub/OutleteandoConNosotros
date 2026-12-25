@@ -1,4 +1,4 @@
-import { APP_CONFIG, getActiveFirebaseConfig } from './config.js?v=20261224b';
+import { APP_CONFIG, getActiveFirebaseConfig } from './config.js?v=20261224c';
 
 const DB_NAME = 'OutleteandoConNosotrosDB';
 const DB_VERSION = 2;
@@ -444,10 +444,19 @@ class DataStore {
 
   async addProduct(data, adminName) {
     const now = Date.now();
+    const regularPrice = Number(data.regularPrice || data.price);
+    const rawSalePrice = Number(data.salePrice || 0);
+    const isOnSale = Boolean(data.onSale && rawSalePrice > 0 && rawSalePrice < regularPrice);
+    const effectivePrice = isOnSale ? rawSalePrice : regularPrice;
+
     const product = {
       id: uid('prod'),
       name: data.name.trim(),
-      price: Number(data.price),
+      price: effectivePrice,
+      originalPrice: isOnSale ? regularPrice : null,
+      salePrice: isOnSale ? rawSalePrice : null,
+      onSale: isOnSale,
+      saleActivatedAt: isOnSale ? now : null,
       description: data.description.trim(),
       category: data.category || 'Otros',
       image: data.image || makeSampleSvg('#FBEBF0', '#F4DDD4', '🛍️', data.name.slice(0, 16)),
@@ -467,7 +476,7 @@ class DataStore {
       productId: product.id,
       productName: product.name,
       productPrice: product.price,
-      details: `Categoría: ${product.category} · ${product.available ? 'Disponible' : 'Agotado'}`,
+      details: `Categoría: ${product.category}${isOnSale ? ` · En oferta (antes ₡${regularPrice.toLocaleString('es-CR')})` : ''} · ${product.available ? 'Disponible' : 'Agotado'}`,
       timestamp: now
     });
     return product;
@@ -478,10 +487,27 @@ class DataStore {
     if (!existing) throw new Error('Producto no encontrado.');
 
     const now = Date.now();
+    const regularPrice = Number(data.regularPrice || data.price);
+    const rawSalePrice = Number(data.salePrice || 0);
+    const isOnSale = Boolean(data.onSale && rawSalePrice > 0 && rawSalePrice < regularPrice);
+    const effectivePrice = isOnSale ? rawSalePrice : regularPrice;
+
+    const becameOffer =
+      isOnSale && (!existing.onSale || Number(existing.price) !== effectivePrice);
+    const saleActivatedAt = becameOffer
+      ? now
+      : isOnSale
+        ? existing.saleActivatedAt || now
+        : null;
+
     const updated = {
       ...existing,
       name: data.name.trim(),
-      price: Number(data.price),
+      price: effectivePrice,
+      originalPrice: isOnSale ? regularPrice : null,
+      salePrice: isOnSale ? rawSalePrice : null,
+      onSale: isOnSale,
+      saleActivatedAt,
       description: data.description.trim(),
       category: data.category || existing.category || 'Otros',
       image: data.image || existing.image,
@@ -491,7 +517,14 @@ class DataStore {
     };
 
     const changes = [];
-    if (existing.price !== updated.price) {
+    if (becameOffer) {
+      const pct = Math.round(((regularPrice - effectivePrice) / regularPrice) * 100);
+      changes.push(
+        `En oferta (-${pct}%): ₡${regularPrice.toLocaleString('es-CR')} → ₡${effectivePrice.toLocaleString('es-CR')}`
+      );
+    } else if (existing.onSale && !isOnSale) {
+      changes.push(`Oferta desactivada · Precio regular: ₡${effectivePrice.toLocaleString('es-CR')}`);
+    } else if (existing.price !== updated.price) {
       changes.push(`Precio: ₡${existing.price.toLocaleString('es-CR')} → ₡${updated.price.toLocaleString('es-CR')}`);
     }
     if (existing.available !== updated.available) {
@@ -504,7 +537,7 @@ class DataStore {
     await this.saveDoc('products', updated);
     await this.saveDoc('auditLogs', {
       id: uid('log'),
-      action: 'EDITADO',
+      action: becameOffer ? 'OFERTA' : 'EDITADO',
       adminName,
       productId: updated.id,
       productName: updated.name,
@@ -535,6 +568,10 @@ class DataStore {
       id: prod.id,
       name: prod.name,
       price: Number(prod.price),
+      originalPrice: prod.originalPrice ? Number(prod.originalPrice) : null,
+      salePrice: prod.salePrice ? Number(prod.salePrice) : null,
+      onSale: Boolean(prod.onSale),
+      saleActivatedAt: prod.saleActivatedAt || null,
       description: prod.description || '',
       category: prod.category || 'Otros',
       image: prod.image || '',
@@ -586,6 +623,8 @@ class DataStore {
         customerPhoneFormatted: customer.phoneFormatted || formatPhoneDisplay(customer.phone),
         items,
         total: activeItems.reduce((sum, it) => sum + Number(it.subtotal || 0), 0),
+        lastCartEventAt: now,
+        lastCartProductName: prod.name,
         updatedAt: now
       };
     } else {
@@ -614,6 +653,8 @@ class DataStore {
         sinpeHolder: 'Nidia Guerrero Jiménez',
         status: 'En carrito',
         isCartOnly: true,
+        lastCartEventAt: now,
+        lastCartProductName: prod.name,
         createdAt: now,
         updatedAt: now
       };
@@ -890,6 +931,7 @@ class DataStore {
       sinpeHolder: 'Nidia Guerrero Jiménez',
       status: 'Pendiente',
       isCartOnly: false,
+      confirmedAt: now,
       createdAt: now,
       updatedAt: now
     };
@@ -953,6 +995,10 @@ class DataStore {
           id: productId,
           name: snap.name || saleItem.name,
           price: Number(snap.price || saleItem.price || 0),
+          originalPrice: snap.originalPrice || null,
+          salePrice: snap.salePrice || null,
+          onSale: Boolean(snap.onSale),
+          saleActivatedAt: snap.saleActivatedAt || null,
           description: snap.description || 'Producto reincorporado al catálogo.',
           category: snap.category || 'Otros',
           image:

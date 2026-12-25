@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=20261224b" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261224c" />
 </head>
 <body>
   <!-- Sutil caída de nieve decorativa (no bloquea toques ni lectura) -->
@@ -140,6 +140,14 @@
         </div>
 
         <div class="topbar-actions">
+          <button type="button" id="notif-bell-btn" class="notif-bell-btn" title="Notificaciones" aria-label="Notificaciones">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="notif-unread-badge" class="notif-unread-badge hidden">0</span>
+          </button>
+
           <button type="button" id="sync-status-pill" class="sync-pill local" title="Estado de sincronización">
             <span class="sync-dot"></span>
             <span id="sync-status-text">Local</span>
@@ -165,6 +173,18 @@
 
     <!-- Main Scrollable Viewport -->
     <main class="main-content" id="main-content">
+
+      <!-- Banner rápido para activar notificaciones del celular/navegador -->
+      <div id="notif-permission-bar" class="notif-permission-bar hidden">
+        <div class="notif-perm-text">
+          <strong>🔔 Activá las notificaciones</strong>
+          <span id="notif-perm-desc">Recibí avisos al instante en tu celular.</span>
+        </div>
+        <div class="notif-perm-actions">
+          <button type="button" id="enable-notifs-bar-btn" class="btn btn-primary btn-sm">Activar</button>
+          <button type="button" id="dismiss-notifs-bar-btn" class="icon-close-sm" aria-label="Ocultar aviso">✕</button>
+        </div>
+      </div>
 
       <!-- ===== VIEW: CUSTOMER STORE ===== -->
       <section id="view-store" class="view hidden">
@@ -439,6 +459,7 @@
           <div class="chips-row" id="audit-action-chips">
             <button type="button" class="chip active" data-audit-action="all">Todas las acciones</button>
             <button type="button" class="chip" data-audit-action="AGREGADO">Añadidos</button>
+            <button type="button" class="chip" data-audit-action="OFERTA">Ofertas</button>
             <button type="button" class="chip" data-audit-action="EDITADO">Editados</button>
             <button type="button" class="chip" data-audit-action="REINCORPORADO">Reincorporados</button>
             <button type="button" class="chip" data-audit-action="ELIMINADO">Eliminados</button>
@@ -743,12 +764,26 @@
 
         <div class="grid-2">
           <div class="field">
-            <label for="prod-price">Precio (₡ Colones) *</label>
+            <label id="prod-price-label" for="prod-price">Precio (₡ Colones) *</label>
             <input id="prod-price" type="number" inputmode="numeric" required min="1" step="1" placeholder="Ej. 14500" />
           </div>
           <div class="field">
             <label for="prod-category">Categoría</label>
             <select id="prod-category"></select>
+          </div>
+        </div>
+
+        <div id="prod-offer-box" class="offer-config-box hidden">
+          <label class="switch-row" style="margin-bottom: 0;">
+            <input id="prod-on-sale" type="checkbox" />
+            <span>🔥 Poner producto en oferta</span>
+          </label>
+          <div id="prod-sale-fields" class="offer-fields hidden">
+            <div class="field" style="margin: 12px 0 6px;">
+              <label for="prod-sale-price">Precio en oferta (₡ Colones) *</label>
+              <input id="prod-sale-price" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej. 10900" />
+            </div>
+            <div id="prod-sale-preview" class="offer-preview-pill hidden"></div>
           </div>
         </div>
 
@@ -813,9 +848,31 @@
     </div>
   </div>
 
+  <!-- Modal: Notifications Center -->
+  <div id="modal-notifications" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>🔔 Notificaciones</h3>
+        <div class="btn-row">
+          <button type="button" id="mark-notifs-read-btn" class="btn btn-soft btn-sm">Marcar leídas</button>
+          <button type="button" class="modal-close-inline" data-close-modal="modal-notifications" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="notif-device-status-box" class="notif-device-box"></div>
+        <div id="notifications-list" class="notifications-list"></div>
+        <div id="notifications-empty" class="empty-state hidden" style="padding: 28px 16px;">
+          <div class="empty-icon">🔔</div>
+          <h3>Sin notificaciones recientes</h3>
+          <p id="notifications-empty-desc">Aquí verás los avisos importantes en tiempo real.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261224b"></script>
+  <script type="module" src="./js/app.js?v=20261224c"></script>
 </body>
 </html>

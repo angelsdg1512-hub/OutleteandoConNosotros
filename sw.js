@@ -1,12 +1,12 @@
-const CACHE_NAME = 'outleteando-v1.4.0-navidad';
+const CACHE_NAME = 'outleteando-v1.5.0-navidad';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=20261224b',
-  './js/config.js?v=20261224b',
-  './js/store.js?v=20261224b',
-  './js/app.js?v=20261224b',
+  './css/styles.css?v=20261224c',
+  './js/config.js?v=20261224c',
+  './js/store.js?v=20261224c',
+  './js/app.js?v=20261224c',
   './assets/logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
@@ -64,4 +64,27 @@ self.addEventListener('fetch', (event) => {
         .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
     );
   }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const payload = event.notification.data || {};
+  const targetUrl = payload.url || './';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.postMessage({
+            type: 'NOTIFICATION_CLICK',
+            payload
+          });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
 });

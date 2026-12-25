@@ -3,13 +3,13 @@ import {
   getActiveFirebaseConfig,
   saveFirebaseOverride,
   sha256Hex
-} from './config.js?v=20261224b';
+} from './config.js?v=20261224c';
 import {
   store,
   compressImageFile,
   formatPhoneDisplay,
   normalizePhone
-} from './store.js?v=20261224b';
+} from './store.js?v=20261224c';
 
 /* ==================== App Session & UI State ==================== */
 const SESSION_KEY = 'ocn_session_v1';
@@ -49,6 +49,16 @@ function formatMoney(amount) {
   return `${APP_CONFIG.currencySymbol}${num.toLocaleString(APP_CONFIG.currencyLocale)}`;
 }
 
+function getOfferDiscountPercent(prod) {
+  if (!prod?.onSale || !prod?.originalPrice || Number(prod.originalPrice) <= Number(prod.price)) {
+    return 0;
+  }
+  return Math.max(
+    1,
+    Math.round(((Number(prod.originalPrice) - Number(prod.price)) / Number(prod.originalPrice)) * 100)
+  );
+}
+
 function formatDateTime(ts) {
   if (!ts) return '';
   return new Date(ts).toLocaleString('es-CR', {
@@ -69,7 +79,7 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function toast(message, type = 'default') {
+function toast(message, type = 'default', durationMs = 3000) {
   const container = $('toast-container');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
@@ -80,7 +90,7 @@ function toast(message, type = 'default') {
     el.style.transform = 'translateY(-6px)';
     el.style.transition = 'all 0.2s ease';
     setTimeout(() => el.remove(), 220);
-  }, 3000);
+  }, durationMs);
 }
 
 async function copyText(text, successMsg = 'Copiado al portapapeles') {
@@ -137,6 +147,432 @@ function closeModal(id) {
   $(id).classList.add('hidden');
   const anyOpen = document.querySelector('.modal-overlay:not(.hidden)');
   if (!anyOpen) document.body.style.overflow = '';
+}
+
+/* ==================== Real-Time Notifications Engine ==================== */
+function getNotifStorageKey() {
+  if (!ui.session) return null;
+  if (ui.session.role === 'customer' && ui.session.customer?.id) {
+    return `ocn_notifs_v1_cust_${ui.session.customer.id}`;
+  }
+  if (ui.session.role === 'admin' && ui.session.adminName) {
+    return `ocn_notifs_v1_admin_${ui.session.adminName.toLowerCase()}`;
+  }
+  return null;
+}
+
+function loadNotifState(currentNotifications = []) {
+  const key = getNotifStorageKey();
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.initializedAt === 'number') {
+        parsed.deliveredIds = Array.isArray(parsed.deliveredIds) ? parsed.deliveredIds : [];
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+
+  // First time on this device for this user: baseline existing history so only new events alert
+  const now = Date.now();
+  const initial = {
+    initializedAt: now,
+    lastReadAt: now,
+    dismissedPrompt: false,
+    deliveredIds: currentNotifications.map((n) => n.id).slice(0, 120)
+  };
+  saveNotifState(initial);
+  return initial;
+}
+
+function saveNotifState(state) {
+  const key = getNotifStorageKey();
+  if (!key || !state) return;
+  try {
+    const trimmed = {
+      ...state,
+      deliveredIds: (state.deliveredIds || []).slice(-150)
+    };
+    localStorage.setItem(key, JSON.stringify(trimmed));
+  } catch {
+    // ignore quota error
+  }
+}
+
+function buildNotificationsForSession() {
+  if (!ui.session) return [];
+  const items = [];
+
+  if (ui.session.role === 'customer') {
+    // 1) Admin publishes a new product & 2) Product is put on sale (oferta)
+    for (const p of ui.snapshot.products) {
+      if (p.inCatalog === false || p.available === false) continue;
+      const isSeedDemo = String(p.id || '').startsWith('demo_prod_');
+      const discountPct = getOfferDiscountPercent(p);
+      const createdSimultaneousOffer =
+        p.onSale && p.saleActivatedAt && Math.abs((p.saleActivatedAt || 0) - (p.createdAt || 0)) < 2000;
+
+      if (!isSeedDemo && p.createdAt) {
+        items.push({
+          id: `cust_new_${p.id}_${p.createdAt}`,
+          icon: createdSimultaneousOffer ? '🔥' : '🛍️',
+          image: p.image || '',
+          title: createdSimultaneousOffer
+            ? `¡Nuevo producto en oferta (-${discountPct}%)!`
+            : '¡Nuevo producto publicado!',
+          body: createdSimultaneousOffer
+            ? `${p.name} · Ahora ${formatMoney(p.price)} (antes ${formatMoney(p.originalPrice)})`
+            : `${p.name} · ${formatMoney(p.price)}`,
+          timestamp: p.createdAt,
+          action: { type: 'product', productId: p.id }
+        });
+      }
+
+      if (p.onSale && discountPct > 0 && p.saleActivatedAt && !createdSimultaneousOffer) {
+        items.push({
+          id: `cust_offer_${p.id}_${p.saleActivatedAt}`,
+          icon: '🔥',
+          image: p.image || '',
+          title: `¡Producto en oferta (-${discountPct}%)!`,
+          body: `${p.name} bajó a ${formatMoney(p.price)} (antes ${formatMoney(p.originalPrice)})`,
+          timestamp: p.saleActivatedAt,
+          action: { type: 'product', productId: p.id }
+        });
+      }
+    }
+  } else if (ui.session.role === 'admin') {
+    const myAdminLower = (ui.session.adminName || '').toLowerCase();
+    const selfPreviewBuyerId = `admin_${myAdminLower}`;
+
+    // 3) Customer adds product to cart / places an order
+    for (const s of ui.snapshot.sales) {
+      if (s.customerId === selfPreviewBuyerId) continue;
+
+      if (s.status === 'En carrito') {
+        const ts = s.lastCartEventAt || s.updatedAt || s.createdAt;
+        const latestName =
+          s.lastCartProductName || s.items?.[s.items.length - 1]?.name || 'un producto';
+        const thumb = s.items?.[s.items.length - 1]?.image || '';
+        items.push({
+          id: `adm_cart_${s.id}_${ts}`,
+          icon: '🛒',
+          image: thumb,
+          title: 'Nuevo pedido en carrito',
+          body: `${s.customerName} agregó "${latestName}" al carrito (${formatMoney(s.total)})`,
+          timestamp: ts,
+          action: { type: 'view', view: 'admin-sales' }
+        });
+      } else if (!s.isCartOnly) {
+        const ts = s.confirmedAt || s.createdAt;
+        const summary = (s.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ');
+        const thumb = s.items?.[0]?.image || '';
+        items.push({
+          id: `adm_order_${s.id}_${ts}`,
+          icon: '🧾',
+          image: thumb,
+          title: `Pedido de ${s.customerName}`,
+          body: `#${s.orderCode}: ${summary} · ${formatMoney(s.total)}`,
+          timestamp: ts,
+          action: { type: 'view', view: 'admin-sales' }
+        });
+      }
+    }
+
+    // 4) Another admin adds a product
+    for (const log of ui.snapshot.auditLogs) {
+      if (log.action !== 'AGREGADO') continue;
+      if (log.details === 'Producto de ejemplo inicial') continue;
+      if (!log.adminName || log.adminName.toLowerCase() === myAdminLower) continue;
+
+      const prod = ui.snapshot.products.find((p) => p.id === log.productId);
+      items.push({
+        id: `adm_peer_${log.id}`,
+        icon: '📦',
+        image: prod?.image || '',
+        title: `${log.adminName} añadió un producto`,
+        body: `${log.productName} · ${formatMoney(log.productPrice)}`,
+        timestamp: log.timestamp,
+        action: { type: 'view', view: 'admin-products' }
+      });
+    }
+  }
+
+  return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 40);
+}
+
+async function triggerSystemNotification(notif) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    return;
+  }
+  const payloadData = {
+    url: './',
+    action: notif.action || null
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(notif.title, {
+          body: notif.body,
+          icon: './assets/icon-192.png',
+          badge: './assets/icon-192.png',
+          tag: notif.id,
+          vibrate: [180, 80, 180],
+          data: payloadData
+        });
+        return;
+      }
+    }
+    const nativeNotif = new Notification(notif.title, {
+      body: notif.body,
+      icon: './assets/icon-192.png',
+      tag: notif.id
+    });
+    nativeNotif.onclick = () => {
+      window.focus();
+      handleNotificationAction(notif.action);
+    };
+  } catch (err) {
+    console.warn('Notificación del sistema omitida:', err);
+  }
+}
+
+function handleNotificationAction(action) {
+  if (!action || !ui.session) return;
+  if (action.type === 'product' && action.productId) {
+    if (ui.session.role === 'admin' && !ui.session.previewStore) {
+      navigateTo('admin-products');
+      return;
+    }
+    navigateTo('store');
+    const prod = ui.snapshot.products.find((p) => p.id === action.productId);
+    if (prod && prod.inCatalog !== false) {
+      openProductDetail(prod.id);
+    }
+  } else if (action.type === 'view' && action.view) {
+    if (ui.session.role === 'admin' && ui.session.previewStore) {
+      ui.session.previewStore = false;
+      saveSession();
+      enterApp();
+    }
+    navigateTo(action.view);
+  }
+}
+
+function processRealtimeNotifications() {
+  if (!store.ready || !ui.session) return 0;
+
+  const notifications = buildNotificationsForSession();
+  const state = loadNotifState(notifications);
+  if (!state) return 0;
+
+  let deliveredNow = 0;
+  const freshToDeliver = notifications
+    .filter(
+      (n) =>
+        (n.timestamp || 0) >= state.initializedAt - 4000 &&
+        !state.deliveredIds.includes(n.id)
+    )
+    .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+  for (const notif of freshToDeliver) {
+    state.deliveredIds.push(notif.id);
+    deliveredNow += 1;
+    toast(`${notif.icon} ${notif.title}: ${notif.body}`, 'notif', 4800);
+    triggerSystemNotification(notif);
+  }
+
+  if (deliveredNow > 0) {
+    saveNotifState(state);
+  }
+
+  renderNotificationIndicators(notifications, state);
+  if (!$('modal-notifications').classList.contains('hidden')) {
+    renderNotificationsModal();
+  }
+
+  return deliveredNow;
+}
+
+function renderNotificationIndicators(notificationsList = null, existingState = null) {
+  const badge = $('notif-unread-badge');
+  const permBar = $('notif-permission-bar');
+  if (!ui.session || !store.ready) {
+    if (badge) badge.classList.add('hidden');
+    if (permBar) permBar.classList.add('hidden');
+    return;
+  }
+
+  const notifications = notificationsList || buildNotificationsForSession();
+  const state = existingState || loadNotifState(notifications);
+  const unreadCount = notifications.filter((n) => (n.timestamp || 0) > (state?.lastReadAt || 0)).length;
+
+  if (badge) {
+    if (unreadCount > 0) {
+      badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+
+  if (permBar) {
+    const permDesc = $('notif-perm-desc');
+    if (permDesc) {
+      permDesc.textContent =
+        ui.session.role === 'admin'
+          ? 'Recibí alertas cuando un cliente agregue al carrito o cuando otro admin suba productos.'
+          : 'Recibí alertas cuando se publiquen nuevos productos o hayan ofertas.';
+    }
+    const canAsk =
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'default' &&
+      !state?.dismissedPrompt;
+    permBar.classList.toggle('hidden', !canAsk);
+  }
+}
+
+async function requestDeviceNotificationsPermission() {
+  if (typeof Notification === 'undefined') {
+    toast(
+      'En iPhone instalá primero la app con "Agregar a inicio" para activar alertas del sistema. Igual las verás en la campanita 🔔.',
+      'default',
+      5000
+    );
+    renderNotificationsModal();
+    return;
+  }
+
+  if (Notification.permission === 'granted') {
+    toast('Las notificaciones ya están activas en este dispositivo.', 'success');
+    renderNotificationIndicators();
+    renderNotificationsModal();
+    return;
+  }
+
+  if (Notification.permission === 'denied') {
+    toast('Las notificaciones están bloqueadas en los permisos del navegador.', 'error', 4200);
+    renderNotificationsModal();
+    return;
+  }
+
+  try {
+    const result = await Notification.requestPermission();
+    if (result === 'granted') {
+      toast('¡Notificaciones activadas en tu dispositivo!', 'success');
+      triggerSystemNotification({
+        id: `welcome_notif_${Date.now()}`,
+        title: '🔔 Notificaciones activadas',
+        body:
+          ui.session?.role === 'admin'
+            ? 'Te avisaremos cuando entren productos a carrito o publicaciones de otros admins.'
+            : 'Te avisaremos cuando salgan productos nuevos y ofertas en Outleteando.',
+        action: null
+      });
+    } else {
+      toast('Podés activar las notificaciones cuando gustés desde la campanita 🔔.', 'default');
+    }
+  } catch {
+    toast('No se pudo solicitar el permiso de notificaciones.', 'error');
+  }
+
+  renderNotificationIndicators();
+  if (!$('modal-notifications').classList.contains('hidden')) {
+    renderNotificationsModal();
+  }
+}
+
+function markAllNotificationsRead() {
+  if (!ui.session) return;
+  const notifications = buildNotificationsForSession();
+  const state = loadNotifState(notifications);
+  if (!state) return;
+  state.lastReadAt = Date.now();
+  saveNotifState(state);
+  renderNotificationIndicators(notifications, state);
+  renderNotificationsModal();
+}
+
+function renderNotificationsModal() {
+  if (!ui.session) return;
+  const notifications = buildNotificationsForSession();
+  const state = loadNotifState(notifications);
+  const statusBox = $('notif-device-status-box');
+  const list = $('notifications-list');
+  const empty = $('notifications-empty');
+  const emptyDesc = $('notifications-empty-desc');
+
+  if (emptyDesc) {
+    emptyDesc.textContent =
+      ui.session.role === 'admin'
+        ? 'Aquí aparecerán los apartados en carrito de clientes y productos añadidos por otros administradores.'
+        : 'Aquí aparecerán los nuevos productos publicados y los descuentos en oferta.';
+  }
+
+  if (statusBox) {
+    if (typeof Notification === 'undefined') {
+      statusBox.innerHTML = `
+        <div>
+          <strong>Alertas internas activas 🔔</strong>
+          <div class="muted-xs">En iPhone, agregá la app a la pantalla de inicio para recibir notificaciones fuera de la app.</div>
+        </div>`;
+    } else if (Notification.permission === 'granted') {
+      statusBox.innerHTML = `
+        <div>
+          <strong style="color: var(--sage);">✓ Notificaciones activas en este dispositivo</strong>
+          <div class="muted-xs">Recibirás avisos automáticos en tiempo real.</div>
+        </div>
+        <span class="badge badge-sage">Activas</span>`;
+    } else if (Notification.permission === 'denied') {
+      statusBox.innerHTML = `
+        <div>
+          <strong style="color: var(--danger);">Permiso bloqueado en el navegador</strong>
+          <div class="muted-xs">Habilitalo en el candado de la barra de dirección para recibir alertas del sistema.</div>
+        </div>`;
+    } else {
+      statusBox.innerHTML = `
+        <div>
+          <strong>Alertas del dispositivo desactivadas</strong>
+          <div class="muted-xs">Activalas para que te avise en la pantalla del celular.</div>
+        </div>
+        <button type="button" id="modal-enable-notifs-btn" class="btn btn-primary btn-sm">Activar alertas</button>`;
+    }
+  }
+
+  if (!notifications.length) {
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+
+  empty.classList.add('hidden');
+  list.innerHTML = notifications
+    .map((n, idx) => {
+      const isUnread = (n.timestamp || 0) > (state?.lastReadAt || 0);
+      return `
+      <article class="notif-card ${isUnread ? 'unread' : ''}" data-notif-idx="${idx}">
+        <div class="notif-icon-box">
+          ${
+            n.image
+              ? `<img src="${escapeHtml(n.image)}" alt="" loading="lazy" />`
+              : `<span>${n.icon || '🔔'}</span>`
+          }
+        </div>
+        <div class="notif-content">
+          <div class="notif-title-row">
+            <span class="notif-title">${escapeHtml(n.icon || '')} ${escapeHtml(n.title)}</span>
+            ${isUnread ? '<span class="notif-unread-dot"></span>' : ''}
+          </div>
+          <div class="notif-body">${escapeHtml(n.body)}</div>
+          <div class="notif-time">${formatDateTime(n.timestamp)}</div>
+        </div>
+      </article>`;
+    })
+    .join('');
 }
 
 /* ==================== Cart Logic ==================== */
@@ -436,6 +872,7 @@ function enterApp() {
 
   syncCartWithStore();
   renderSyncBadge();
+  processRealtimeNotifications();
   renderAllCurrent();
 }
 
@@ -561,9 +998,19 @@ function renderStoreView() {
       : ui.session.adminName;
   $('store-greeting').textContent = `¡Felices Fiestas, ${firstName}!`;
 
-  // Categories chips
+  // Categories chips (include 🔥 Ofertas dynamically when at least one active product is on sale)
+  const hasOffers = ui.snapshot.products.some(
+    (p) => p.inCatalog !== false && p.available !== false && getOfferDiscountPercent(p) > 0
+  );
+  if (ui.selectedCategory === '🔥 Ofertas' && !hasOffers) {
+    ui.selectedCategory = 'Todos';
+  }
+  const storeCategories = hasOffers
+    ? ['Todos', '🔥 Ofertas', ...APP_CONFIG.categories.filter((c) => c !== 'Todos')]
+    : APP_CONFIG.categories;
+
   const chipsContainer = $('category-chips');
-  chipsContainer.innerHTML = APP_CONFIG.categories
+  chipsContainer.innerHTML = storeCategories
     .map(
       (cat) => `
       <button type="button" class="chip ${ui.selectedCategory === cat ? 'active' : ''}" data-cat="${escapeHtml(cat)}">
@@ -575,7 +1022,12 @@ function renderStoreView() {
   const q = ui.storeSearch.trim().toLowerCase();
   const filtered = ui.snapshot.products.filter((p) => {
     if (p.inCatalog === false) return false;
-    const matchCat = ui.selectedCategory === 'Todos' || p.category === ui.selectedCategory;
+    const matchCat =
+      ui.selectedCategory === 'Todos'
+        ? true
+        : ui.selectedCategory === '🔥 Ofertas'
+          ? getOfferDiscountPercent(p) > 0
+          : p.category === ui.selectedCategory;
     const matchSearch =
       !q ||
       (p.name || '').toLowerCase().includes(q) ||
@@ -597,9 +1049,16 @@ function renderStoreView() {
   grid.innerHTML = filtered
     .map((p) => {
       const available = p.available !== false;
+      const discountPct = getOfferDiscountPercent(p);
+      const priceHtml =
+        discountPct > 0
+          ? `<span class="price-sale">${formatMoney(p.price)}</span><span class="price-old">${formatMoney(p.originalPrice)}</span>`
+          : formatMoney(p.price);
+
       return `
       <article class="product-card" data-product-id="${escapeHtml(p.id)}">
         <div class="product-thumb" data-open-detail="${escapeHtml(p.id)}">
+          ${discountPct > 0 ? `<span class="sale-ribbon">🔥 OFERTA -${discountPct}%</span>` : ''}
           <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy" />
           ${!available ? '<div class="soldout-overlay"><span>Agotado</span></div>' : ''}
         </div>
@@ -607,7 +1066,7 @@ function renderStoreView() {
           <span class="product-cat">${escapeHtml(p.category || 'Otros')}</span>
           <h3 class="product-title" data-open-detail="${escapeHtml(p.id)}">${escapeHtml(p.name)}</h3>
           <p class="product-desc">${escapeHtml(p.description)}</p>
-          <div class="product-price">${formatMoney(p.price)}</div>
+          <div class="product-price">${priceHtml}</div>
           <div class="product-actions">
             <button type="button" class="btn-buy-card" data-quick-buy="${escapeHtml(p.id)}" ${!available ? 'disabled' : ''}>
               ${available ? 'Comprar' : 'Agotado'}
@@ -628,11 +1087,16 @@ function openProductDetail(productId) {
   ui.detailProductId = p.id;
   ui.detailQty = 1;
 
+  const discountPct = getOfferDiscountPercent(p);
   $('detail-img').src = p.image;
   $('detail-img').alt = p.name;
-  $('detail-category').textContent = p.category || 'Otros';
+  $('detail-category').textContent =
+    discountPct > 0 ? `🔥 Oferta -${discountPct}% · ${p.category || 'Otros'}` : p.category || 'Otros';
   $('detail-name').textContent = p.name;
-  $('detail-price').textContent = formatMoney(p.price);
+  $('detail-price').innerHTML =
+    discountPct > 0
+      ? `<div style="text-align:right;"><div class="price-old">${formatMoney(p.originalPrice)}</div><div>${formatMoney(p.price)}</div></div>`
+      : formatMoney(p.price);
   $('detail-desc').textContent = p.description;
   $('detail-qty-val').textContent = '1';
 
@@ -831,8 +1295,9 @@ function renderAdminProductsView() {
 
   empty.classList.add('hidden');
   list.innerHTML = filtered
-    .map(
-      (p) => `
+    .map((p) => {
+      const discountPct = getOfferDiscountPercent(p);
+      return `
       <article class="admin-product-row">
         <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy" />
         <div class="admin-product-meta">
@@ -840,6 +1305,7 @@ function renderAdminProductsView() {
           <p>${escapeHtml(p.description)}</p>
           <div class="admin-product-sub">
             <strong style="color: var(--primary); font-size: 0.92rem;">${formatMoney(p.price)}</strong>
+            ${discountPct > 0 ? `<span class="price-old">${formatMoney(p.originalPrice)}</span><span class="badge badge-primary">🔥 Oferta -${discountPct}%</span>` : ''}
             <span class="badge ${p.available !== false ? 'badge-sage' : 'badge-danger'}">
               ${p.available !== false ? 'Disponible' : 'Agotado'}
             </span>
@@ -850,8 +1316,8 @@ function renderAdminProductsView() {
           <button type="button" class="btn btn-soft btn-sm" data-edit-prod="${escapeHtml(p.id)}">Editar</button>
           <button type="button" class="btn btn-outline-danger btn-sm" data-delete-prod="${escapeHtml(p.id)}">Eliminar</button>
         </div>
-      </article>`
-    )
+      </article>`;
+    })
     .join('');
 }
 
@@ -998,9 +1464,10 @@ function renderAdminAuditView() {
     return;
   }
 
-  const icons = { AGREGADO: '+', EDITADO: '✎', REINCORPORADO: '↩', ELIMINADO: '✕' };
+  const icons = { AGREGADO: '+', OFERTA: '🔥', EDITADO: '✎', REINCORPORADO: '↩', ELIMINADO: '✕' };
   const verbs = {
     AGREGADO: 'añadió',
+    OFERTA: 'puso en oferta',
     EDITADO: 'editó',
     REINCORPORADO: 'reincorporó al catálogo',
     ELIMINADO: 'eliminó'
@@ -1095,6 +1562,40 @@ function renderAdminCloudView() {
 }
 
 /* ==================== Product Form Modal (Admin) ==================== */
+function updateOfferFormUi() {
+  const isEditing = Boolean($('prod-id').value);
+  const onSale = isEditing && $('prod-on-sale').checked;
+  $('prod-price-label').textContent = onSale
+    ? 'Precio regular / anterior (₡) *'
+    : 'Precio (₡ Colones) *';
+  $('prod-sale-fields').classList.toggle('hidden', !onSale);
+  $('prod-sale-price').required = onSale;
+
+  const preview = $('prod-sale-preview');
+  if (!onSale) {
+    preview.classList.add('hidden');
+    return;
+  }
+
+  const regularPrice = Number($('prod-price').value || 0);
+  const salePrice = Number($('prod-sale-price').value || 0);
+  if (!regularPrice || !salePrice) {
+    preview.classList.add('hidden');
+    return;
+  }
+
+  preview.classList.remove('hidden');
+  if (salePrice >= regularPrice) {
+    preview.textContent = 'El precio en oferta debe ser menor al precio regular.';
+    preview.classList.add('invalid');
+  } else {
+    const pct = Math.max(1, Math.round(((regularPrice - salePrice) / regularPrice) * 100));
+    const saved = regularPrice - salePrice;
+    preview.textContent = `🔥 Descuento de ${pct}% (ahorro de ${formatMoney(saved)}) · Se notificará a los clientes`;
+    preview.classList.remove('invalid');
+  }
+}
+
 function openProductFormModal(product = null) {
   const catSelect = $('prod-category');
   catSelect.innerHTML = APP_CONFIG.categories
@@ -1106,13 +1607,18 @@ function openProductFormModal(product = null) {
   $('prod-img-file').value = '';
 
   if (product) {
+    const regularPrice =
+      product.onSale && product.originalPrice ? Number(product.originalPrice) : Number(product.price);
     $('product-form-title').textContent = 'Editar Producto';
     $('prod-id').value = product.id;
     $('prod-name').value = product.name;
-    $('prod-price').value = product.price;
+    $('prod-price').value = regularPrice;
     $('prod-category').value = product.category || 'Otros';
     $('prod-desc').value = product.description;
     $('prod-available').checked = product.available !== false;
+    $('prod-offer-box').classList.remove('hidden');
+    $('prod-on-sale').checked = Boolean(product.onSale);
+    $('prod-sale-price').value = product.onSale ? Number(product.salePrice || product.price) : '';
     $('prod-img-url').value =
       product.image && !product.image.startsWith('data:') ? product.image : '';
     ui.uploadedImageDataUrl = product.image || '';
@@ -1125,11 +1631,15 @@ function openProductFormModal(product = null) {
     $('prod-category').value = 'Ropa';
     $('prod-desc').value = '';
     $('prod-available').checked = true;
+    $('prod-offer-box').classList.add('hidden');
+    $('prod-on-sale').checked = false;
+    $('prod-sale-price').value = '';
     $('prod-img-url').value = '';
     ui.uploadedImageDataUrl = '';
     showImagePreview('');
   }
 
+  updateOfferFormUi();
   openModal('modal-product-form');
 }
 
@@ -1196,6 +1706,12 @@ function setupPwaInstall() {
       if (hadController && !reloaded) {
         reloaded = true;
         window.location.reload();
+      }
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'NOTIFICATION_CLICK') {
+        handleNotificationAction(event.data.payload?.action || null);
       }
     });
 
@@ -1413,6 +1929,40 @@ function wireEvents() {
     }
   });
 
+  // Notifications bell & permission triggers
+  $('notif-bell-btn').addEventListener('click', () => {
+    if (!ui.session) return;
+    renderNotificationsModal();
+    openModal('modal-notifications');
+    // Mark as read after opening so unread badge clears cleanly
+    const notifications = buildNotificationsForSession();
+    const state = loadNotifState(notifications);
+    if (state) {
+      state.lastReadAt = Date.now();
+      saveNotifState(state);
+      renderNotificationIndicators(notifications, state);
+    }
+  });
+
+  $('mark-notifs-read-btn').addEventListener('click', () => {
+    markAllNotificationsRead();
+    toast('Notificaciones marcadas como leídas.', 'success');
+  });
+
+  $('enable-notifs-bar-btn').addEventListener('click', () => {
+    requestDeviceNotificationsPermission();
+  });
+
+  $('dismiss-notifs-bar-btn').addEventListener('click', () => {
+    const notifications = buildNotificationsForSession();
+    const state = loadNotifState(notifications);
+    if (state) {
+      state.dismissedPrompt = true;
+      saveNotifState(state);
+    }
+    $('notif-permission-bar').classList.add('hidden');
+  });
+
   // Sync pill click -> Cloud view for admins, info toast for customers
   $('sync-status-pill').addEventListener('click', () => {
     if (ui.session?.role === 'admin') {
@@ -1575,6 +2125,23 @@ function wireEvents() {
         .querySelectorAll('[data-audit-action]')
         .forEach((c) => c.classList.toggle('active', c === auditActionChip));
       renderAdminAuditView();
+      return;
+    }
+
+    if (e.target.closest('#modal-enable-notifs-btn')) {
+      requestDeviceNotificationsPermission();
+      return;
+    }
+
+    const notifCard = e.target.closest('[data-notif-idx]');
+    if (notifCard) {
+      const idx = Number(notifCard.dataset.notifIdx);
+      const notifications = buildNotificationsForSession();
+      const targetNotif = notifications[idx];
+      closeModal('modal-notifications');
+      if (targetNotif?.action) {
+        handleNotificationAction(targetNotif.action);
+      }
     }
   });
 
@@ -1698,6 +2265,16 @@ function wireEvents() {
     }
   });
 
+  // Admin: Offer toggle & live discount preview in Edit Product
+  $('prod-on-sale').addEventListener('change', () => {
+    updateOfferFormUi();
+    if ($('prod-on-sale').checked) {
+      $('prod-sale-price').focus();
+    }
+  });
+  $('prod-price').addEventListener('input', updateOfferFormUi);
+  $('prod-sale-price').addEventListener('input', updateOfferFormUi);
+
   // Admin: Save Product Form
   $('product-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1708,25 +2285,40 @@ function wireEvents() {
 
     try {
       const id = $('prod-id').value;
+      const regularPrice = Number($('prod-price').value);
+      const onSale = Boolean(id && $('prod-on-sale').checked);
+      const salePrice = onSale ? Number($('prod-sale-price').value) : 0;
+
+      if (! $('prod-name').value.trim() || !regularPrice || regularPrice <= 0) {
+        throw new Error('Completá el nombre y un precio válido.');
+      }
+      if (onSale && (!salePrice || salePrice <= 0 || salePrice >= regularPrice)) {
+        throw new Error('El precio en oferta debe ser mayor a 0 y menor al precio regular.');
+      }
+
       const payload = {
         name: $('prod-name').value,
-        price: Number($('prod-price').value),
+        regularPrice,
+        price: onSale ? salePrice : regularPrice,
+        onSale,
+        salePrice: onSale ? salePrice : null,
         category: $('prod-category').value,
         description: $('prod-desc').value,
         available: $('prod-available').checked,
         image: ui.uploadedImageDataUrl || $('prod-img-url').value.trim()
       };
 
-      if (!payload.name.trim() || !payload.price || payload.price <= 0) {
-        throw new Error('Completá el nombre y un precio válido.');
-      }
-
       if (id) {
         await store.updateProduct(id, payload, ui.session.adminName);
-        toast('Producto actualizado y sincronizado.', 'success');
+        toast(
+          onSale
+            ? '🔥 Producto puesto en oferta y clientes notificados.'
+            : 'Producto actualizado y sincronizado.',
+          'success'
+        );
       } else {
         await store.addProduct(payload, ui.session.adminName);
-        toast('Producto publicado en el catálogo.', 'success');
+        toast('Producto publicado y notificado en tiempo real.', 'success');
       }
 
       closeModal('modal-product-form');
@@ -1840,8 +2432,9 @@ async function bootstrap() {
 
     syncCartWithStore();
     renderAllCurrent();
+    const deliveredNotifs = processRealtimeNotifications();
 
-    if (changeType === 'products-live' && ui.session?.role === 'customer') {
+    if (changeType === 'products-live' && ui.session?.role === 'customer' && deliveredNotifs === 0) {
       toast('Catálogo actualizado automáticamente', 'success');
     }
   });
