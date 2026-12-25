@@ -14,5 +14,8 @@ service cloud.firestore {
     match /customers/{customerId} {
       allow read, write: if true;
     }
+    match /adminProfiles/{adminId} {
+      allow read, write: if true;
+    }
   }
 }

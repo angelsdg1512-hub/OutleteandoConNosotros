@@ -3,13 +3,13 @@ import {
   getActiveFirebaseConfig,
   saveFirebaseOverride,
   sha256Hex
-} from './config.js';
+} from './config.js?v=20261224a';
 import {
   store,
   compressImageFile,
   formatPhoneDisplay,
   normalizePhone
-} from './store.js';
+} from './store.js?v=20261224a';
 
 /* ==================== App Session & UI State ==================== */
 const SESSION_KEY = 'ocn_session_v1';
@@ -278,14 +278,34 @@ function showSinpeModal(sale) {
     ${sale.notes ? `<div class="muted-xs" style="margin-top:6px;">Nota: ${escapeHtml(sale.notes)}</div>` : ''}
   `;
 
+  const customerPhone = sale.customerPhoneFormatted || formatPhoneDisplay(sale.customerPhone);
+  const productLines =
+    sale.items.length === 1 && Number(sale.items[0].qty) === 1
+      ? [
+          `Producto: ${sale.items[0].name}`,
+          `Valor: ${formatMoney(sale.items[0].price)}`
+        ]
+      : sale.items.length === 1
+        ? [
+            `Producto: ${sale.items[0].name} (x${sale.items[0].qty})`,
+            `Valor unitario: ${formatMoney(sale.items[0].price)}`,
+            `Valor total: ${formatMoney(sale.total)}`
+          ]
+        : [
+            `Productos:`,
+            ...sale.items.map((it) =>
+              Number(it.qty) > 1
+                ? `• ${it.name} (x${it.qty} · ${formatMoney(it.price)} c/u) — ${formatMoney(it.subtotal)}`
+                : `• ${it.name} — ${formatMoney(it.price)}`
+            ),
+            `Valor total: ${formatMoney(sale.total)}`
+          ];
+
   const lines = [
-    `Hola! Adjunto mi comprobante de SINPE Móvil para *${APP_CONFIG.appName}*`,
-    `Pedido: *#${sale.orderCode}*`,
-    `Cliente: ${sale.customerName} (${sale.customerPhoneFormatted || sale.customerPhone})`,
-    `Productos:`,
-    ...sale.items.map((it) => `• ${it.qty}x ${it.name} (${formatMoney(it.subtotal)})`),
-    `*Total depositado: ${formatMoney(sale.total)}*`,
-    `SINPE a: ${APP_CONFIG.sinpe.formatted} (${APP_CONFIG.sinpe.holder})`
+    `Hola! Quiero realizar un *Pedido rápido*:`,
+    `Cliente: ${sale.customerName}`,
+    `Teléfono: ${customerPhone}`,
+    ...productLines
   ];
   if (sale.notes) lines.push(`Nota: ${sale.notes}`);
 
@@ -307,6 +327,10 @@ function enterApp() {
     $('topbar-user-sub').textContent = `Admin: ${ui.session.adminName}`;
     $('admin-active-name').textContent = ui.session.adminName;
     $('cloud-admin-name').textContent = ui.session.adminName;
+    $('admin-profile-title').textContent = ui.session.adminName;
+    $('admin-profile-avatar').textContent = ui.session.adminName[0].toUpperCase();
+    $('pw-change-admin-name').textContent = ui.session.adminName;
+    $('admin-pw-feedback').classList.add('hidden');
     adminToggle.classList.remove('hidden');
 
     if (ui.session.previewStore) {
@@ -338,6 +362,9 @@ function logout() {
   $('app-shell').classList.add('hidden');
   $('auth-screen').classList.remove('hidden');
   $('admin-password').value = '';
+  $('admin-new-password').value = '';
+  $('admin-new-password').type = 'password';
+  $('admin-pw-feedback').classList.add('hidden');
   $('admin-error').classList.add('hidden');
   $('cust-error').classList.add('hidden');
   toast('Sesión cerrada.');
@@ -643,13 +670,20 @@ function renderCustomerOrdersView() {
 }
 
 function renderAccountView() {
+  const custNamePanel = $('customer-name-panel');
+  const adminPreviewPanel = $('admin-preview-profile-panel');
+
   if (ui.session.role !== 'customer') {
+    custNamePanel.classList.add('hidden');
+    adminPreviewPanel.classList.remove('hidden');
     $('account-name').textContent = `${ui.session.adminName} (Vista Previa)`;
     $('account-phone').textContent = 'Sesión de administrador';
     $('account-avatar').textContent = ui.session.adminName[0].toUpperCase();
-    $('edit-cust-name').value = ui.session.adminName;
     return;
   }
+
+  custNamePanel.classList.remove('hidden');
+  adminPreviewPanel.classList.add('hidden');
 
   const cust = ui.session.customer;
   const mySales = ui.snapshot.sales.filter(
@@ -895,6 +929,12 @@ function renderAdminCustomersView() {
 }
 
 function renderAdminCloudView() {
+  if (ui.session?.role === 'admin' && ui.session.adminName) {
+    $('admin-profile-title').textContent = ui.session.adminName;
+    $('admin-profile-avatar').textContent = ui.session.adminName[0].toUpperCase();
+    $('pw-change-admin-name').textContent = ui.session.adminName;
+    $('cloud-admin-name').textContent = ui.session.adminName;
+  }
   const cfg = getActiveFirebaseConfig();
   if (cfg && !$('firebase-config-input').value.trim()) {
     $('firebase-config-input').value = JSON.stringify(cfg, null, 2);
@@ -1093,6 +1133,17 @@ function wireEvents() {
     pw.type = pw.type === 'password' ? 'text' : 'password';
   });
 
+  // Restrict customer phone input to 8 digits
+  $('cust-phone').addEventListener('input', (e) => {
+    const raw = e.target.value;
+    let digits = raw.replace(/\D/g, '');
+    if (raw.trim().startsWith('+506') && digits.length === 11 && digits.startsWith('506')) {
+      digits = digits.slice(3);
+    }
+    e.target.value = digits.slice(0, 8);
+    $('cust-error').classList.add('hidden');
+  });
+
   // Customer Login Submit (Permanent Account)
   $('customer-login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1119,11 +1170,20 @@ function wireEvents() {
     const errEl = $('admin-error');
     errEl.classList.add('hidden');
 
+    if (!store.ready && store.initPromise) {
+      try {
+        await store.initPromise;
+      } catch {
+        // fallback to cached/default password hashes
+      }
+    }
+
     const admin = APP_CONFIG.admins.find((a) => a.name === selectedAdminName);
+    const expectedHash = store.getAdminPasswordHash(selectedAdminName);
     const password = $('admin-password').value;
     const hash = await sha256Hex(password);
 
-    if (!admin || hash !== admin.passwordHash) {
+    if (!admin || !expectedHash || hash !== expectedHash) {
       errEl.textContent = `Contraseña incorrecta para ${selectedAdminName}.`;
       errEl.classList.remove('hidden');
       return;
@@ -1133,6 +1193,61 @@ function wireEvents() {
     saveSession();
     enterApp();
     toast(`Sesión de administrador iniciada: ${admin.name}`, 'success');
+  });
+
+  // Admin Profile: Change own password (no requirements, just new password)
+  $('toggle-new-admin-pw').addEventListener('click', () => {
+    const pw = $('admin-new-password');
+    pw.type = pw.type === 'password' ? 'text' : 'password';
+  });
+
+  $('admin-new-password').addEventListener('input', () => {
+    $('admin-pw-feedback').classList.add('hidden');
+  });
+
+  $('admin-change-pw-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const feedback = $('admin-pw-feedback');
+    feedback.classList.add('hidden');
+    feedback.classList.remove('success', 'error');
+
+    if (ui.session?.role !== 'admin' || !ui.session.adminName) {
+      feedback.textContent = 'Debés iniciar sesión como administrador.';
+      feedback.classList.add('error');
+      feedback.classList.remove('hidden');
+      return;
+    }
+
+    const newPassword = $('admin-new-password').value;
+    if (!newPassword) {
+      feedback.textContent = 'Ingresá la nueva contraseña.';
+      feedback.classList.add('error');
+      feedback.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      const newHash = await sha256Hex(newPassword);
+      await store.updateAdminPassword(ui.session.adminName, newHash);
+      $('admin-new-password').value = '';
+      $('admin-new-password').type = 'password';
+      feedback.textContent = `Contraseña actualizada correctamente para ${ui.session.adminName}.`;
+      feedback.classList.add('success');
+      feedback.classList.remove('hidden');
+      toast(`Contraseña de ${ui.session.adminName} actualizada`, 'success');
+    } catch (err) {
+      feedback.textContent = err.message || 'No se pudo actualizar la contraseña.';
+      feedback.classList.add('error');
+      feedback.classList.remove('hidden');
+    }
+  });
+
+  $('go-admin-profile-btn').addEventListener('click', () => {
+    if (ui.session?.role !== 'admin') return;
+    ui.session.previewStore = false;
+    saveSession();
+    enterApp();
+    navigateTo('admin-cloud');
   });
 
   // Brand logo click -> Home

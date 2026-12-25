@@ -145,6 +145,10 @@ a {
 }
 .btn-whatsapp:hover { background: #1B934A; }
 
+.whatsapp-icon {
+  flex-shrink: 0;
+}
+
 .btn-danger {
   background: var(--danger);
   color: #fff;
@@ -244,6 +248,24 @@ a {
   font-size: 0.86rem;
   font-weight: 600;
   margin: 0 0 12px;
+}
+
+.form-feedback {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+.form-feedback.success {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.form-feedback.error {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .password-wrap {

@@ -1,8 +1,32 @@
-import { getActiveFirebaseConfig } from './config.js';
+import { APP_CONFIG, getActiveFirebaseConfig } from './config.js?v=20261224a';
 
 const DB_NAME = 'OutleteandoConNosotrosDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORES = ['products', 'sales', 'auditLogs', 'customers'];
+const IDB_STORES = [...STORES, 'adminProfiles'];
+const ADMIN_PW_STORAGE_KEY = 'ocn_admin_passwords_v1';
+
+function readCachedAdminPasswords() {
+  try {
+    const raw = localStorage.getItem(ADMIN_PW_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedAdminPassword(adminId, passwordHash, updatedAt = Date.now()) {
+  try {
+    const current = readCachedAdminPasswords();
+    const prevTs = current[adminId]?.updatedAt || 0;
+    if (updatedAt >= prevTs) {
+      current[adminId] = { passwordHash, updatedAt };
+      localStorage.setItem(ADMIN_PW_STORAGE_KEY, JSON.stringify(current));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -102,7 +126,7 @@ function openLocalDb() {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      STORES.forEach((storeName) => {
+      IDB_STORES.forEach((storeName) => {
         if (!db.objectStoreNames.contains(storeName)) {
           db.createObjectStore(storeName, { keyPath: 'id' });
         }
@@ -148,7 +172,8 @@ class DataStore {
       products: [],
       sales: [],
       auditLogs: [],
-      customers: []
+      customers: [],
+      adminProfiles: []
     };
     this.listeners = new Set();
     this.idb = null;
@@ -157,6 +182,7 @@ class DataStore {
     this.fsApi = null;
     this.unsubscribes = [];
     this.ready = false;
+    this.initPromise = null;
   }
 
   subscribe(callback) {
@@ -171,7 +197,9 @@ class DataStore {
       products: [...this.state.products].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
       sales: [...this.state.sales].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
       auditLogs: [...this.state.auditLogs].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
-      customers: [...this.state.customers].sort((a, b) => (b.lastLoginAt || b.createdAt || 0) - (a.lastLoginAt || a.createdAt || 0))
+      customers: this.state.customers
+        .filter((c) => !c.isAdminProfile && !String(c.id || '').startsWith('__admin_profile_'))
+        .sort((a, b) => (b.lastLoginAt || b.createdAt || 0) - (a.lastLoginAt || a.createdAt || 0))
     };
   }
 
@@ -181,6 +209,12 @@ class DataStore {
   }
 
   async init() {
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = this._doInit();
+    return this.initPromise;
+  }
+
+  async _doInit() {
     const fbConfig = getActiveFirebaseConfig();
     if (fbConfig) {
       try {
@@ -225,7 +259,11 @@ class DataStore {
           (snapshot) => {
             const items = [];
             snapshot.forEach((docSnap) => {
-              items.push({ id: docSnap.id, ...docSnap.data() });
+              const docData = { id: docSnap.id, ...docSnap.data() };
+              items.push(docData);
+              if (colName === 'customers' && docData.isAdminProfile && docData.adminId && docData.passwordHash) {
+                writeCachedAdminPassword(docData.adminId, docData.passwordHash, docData.updatedAt || 0);
+              }
             });
             const hadProducts = this.state.products.length > 0;
             this.state[colName] = items;
@@ -248,6 +286,32 @@ class DataStore {
         this.unsubscribes.push(unsub);
       });
     });
+
+    // Optional real-time listener for adminProfiles (graceful fallback if old Firestore rules are active)
+    try {
+      const adminColRef = fsModule.collection(db, 'adminProfiles');
+      const unsubAdmins = fsModule.onSnapshot(
+        adminColRef,
+        (snapshot) => {
+          const items = [];
+          snapshot.forEach((docSnap) => {
+            const data = { id: docSnap.id, ...docSnap.data() };
+            items.push(data);
+            if (data.adminId && data.passwordHash) {
+              writeCachedAdminPassword(data.adminId, data.passwordHash, data.updatedAt || 0);
+            }
+          });
+          this.state.adminProfiles = items;
+          if (this.ready) this.emit('update');
+        },
+        (err) => {
+          console.warn('Colección adminProfiles sin permisos directos, usando respaldo compatible:', err);
+        }
+      );
+      this.unsubscribes.push(unsubAdmins);
+    } catch {
+      // ignore optional listener error
+    }
   }
 
   async initLocal() {
@@ -292,13 +356,16 @@ class DataStore {
 
   async refreshLocalState() {
     if (!this.idb) return;
-    const [products, sales, auditLogs, customers] = await Promise.all([
+    const [products, sales, auditLogs, customers, adminProfiles] = await Promise.all([
       idbGetAll(this.idb, 'products'),
       idbGetAll(this.idb, 'sales'),
       idbGetAll(this.idb, 'auditLogs'),
-      idbGetAll(this.idb, 'customers')
+      idbGetAll(this.idb, 'customers'),
+      this.idb.objectStoreNames.contains('adminProfiles')
+        ? idbGetAll(this.idb, 'adminProfiles')
+        : Promise.resolve([])
     ]);
-    this.state = { products, sales, auditLogs, customers };
+    this.state = { products, sales, auditLogs, customers, adminProfiles };
   }
 
   notifyLocalPeers(type = 'update') {
@@ -341,8 +408,8 @@ class DataStore {
 
   async upsertCustomer({ name, phone }) {
     const cleanPhone = normalizePhone(phone);
-    if (cleanPhone.length < 8) {
-      throw new Error('Ingresá un número de teléfono válido (al menos 8 dígitos).');
+    if (!/^\d{8}$/.test(cleanPhone)) {
+      throw new Error('El número de teléfono debe tener exactamente 8 dígitos.');
     }
     const cleanName = String(name || '').trim();
     if (cleanName.length < 2) {
@@ -487,6 +554,94 @@ class DataStore {
 
     await this.saveDoc('sales', sale);
     return sale;
+  }
+
+  getAdminPasswordHash(adminName) {
+    const adminCfg = APP_CONFIG.admins.find(
+      (a) => a.name.toLowerCase() === String(adminName || '').trim().toLowerCase()
+    );
+    if (!adminCfg) return null;
+
+    const candidates = [];
+
+    const directDoc = (this.state.adminProfiles || []).find(
+      (p) => p.id === adminCfg.id || p.adminId === adminCfg.id
+    );
+    if (directDoc?.passwordHash) {
+      candidates.push({ hash: directDoc.passwordHash, ts: directDoc.updatedAt || 1 });
+    }
+
+    const fallbackDoc = (this.state.customers || []).find(
+      (c) => c.id === `__admin_profile_${adminCfg.id}` && c.passwordHash
+    );
+    if (fallbackDoc?.passwordHash) {
+      candidates.push({ hash: fallbackDoc.passwordHash, ts: fallbackDoc.updatedAt || 1 });
+    }
+
+    const cached = readCachedAdminPasswords()[adminCfg.id];
+    if (cached?.passwordHash) {
+      candidates.push({ hash: cached.passwordHash, ts: cached.updatedAt || 1 });
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.ts - a.ts);
+      return candidates[0].hash;
+    }
+
+    return adminCfg.passwordHash;
+  }
+
+  async updateAdminPassword(adminName, newPasswordHash) {
+    const adminCfg = APP_CONFIG.admins.find(
+      (a) => a.name.toLowerCase() === String(adminName || '').trim().toLowerCase()
+    );
+    if (!adminCfg) {
+      throw new Error('Perfil de administrador no válido.');
+    }
+    if (!newPasswordHash) {
+      throw new Error('Ingresá la nueva contraseña.');
+    }
+
+    const now = Date.now();
+    const profileDoc = {
+      id: adminCfg.id,
+      adminId: adminCfg.id,
+      adminName: adminCfg.name,
+      passwordHash: newPasswordHash,
+      updatedAt: now
+    };
+
+    writeCachedAdminPassword(adminCfg.id, newPasswordHash, now);
+
+    if (this.mode === 'firebase') {
+      try {
+        const ref = this.fsApi.doc(this.firestore, 'adminProfiles', profileDoc.id);
+        await this.fsApi.setDoc(ref, profileDoc, { merge: true });
+      } catch (err) {
+        console.warn('Usando colección de respaldo para guardar contraseña de admin:', err);
+        const fallbackDoc = {
+          ...profileDoc,
+          id: `__admin_profile_${adminCfg.id}`,
+          isAdminProfile: true
+        };
+        const fallbackRef = this.fsApi.doc(this.firestore, 'customers', fallbackDoc.id);
+        await this.fsApi.setDoc(fallbackRef, fallbackDoc, { merge: true });
+      }
+      const idx = this.state.adminProfiles.findIndex((p) => p.id === adminCfg.id);
+      if (idx >= 0) {
+        this.state.adminProfiles[idx] = profileDoc;
+      } else {
+        this.state.adminProfiles.push(profileDoc);
+      }
+      this.emit('update');
+      return profileDoc;
+    }
+
+    await idbPut(this.idb, 'adminProfiles', profileDoc);
+    await this.refreshLocalState();
+    this.notifyLocalPeers('update');
+    this.emit('update');
+    return profileDoc;
   }
 
   async updateSaleStatus(saleId, status, adminName) {
